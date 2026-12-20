@@ -133,7 +133,13 @@ GetNumLootItems = function() return #LOOT end
 local function link(id) local it = ITEMSRC[id]; return "|cffa335ee|Hitem:" .. id .. "::::::::60:::::|h[" .. (it and it.name or "?") .. "]|h|r" end
 ITEMLINK = link
 GetLootSlotLink = function(slot) local id = LOOT[slot]; if id then return link(id) end end
-GetMasterLootCandidate = function(slot, i) local n = GROUPMEMBERS and GROUPMEMBERS[i]; if n then return split2(n) end end
+CANDMODE = "split"   -- how the game names loot candidates: "split" first, surname / "first" first name only / "realm" first, realm
+GetMasterLootCandidate = function(slot, i)
+  local n = GROUPMEMBERS and GROUPMEMBERS[i]; if not n then return nil end
+  local a, b = split2(n)
+  if CANDMODE == "first" then return a end
+  if CANDMODE == "realm" then return a, "Test Realm" end
+  return a, b end
 GIVES = {}
 GiveMasterLoot = function(slot, i) table.insert(GIVES, { id = LOOT[slot], name = GROUPMEMBERS[i] }); LOOT[slot] = false end
 ROLLSOUT = {}
@@ -240,6 +246,7 @@ def check(cond, msg):
     if not cond: fails.append(msg)
 
 def lst(t): return list(t.values()) if t is not None else []
+def lst_keys(t): return list(t.keys()) if t is not None else []
 
 ###########################################################################
 # Part 1: single client UI (as before) with no network
@@ -695,7 +702,12 @@ check(rows[0].action == "award" and rows[0].target == "Dorran Emberfist" and row
       "two daggers, two tied at the top: one each, no roll (D not in group): %s / %s" % (rows[0].target, rows[1].target))
 check(rows[2].action == "roll" and "tie" in rows[2].line.__text, "bracers: tie between Dorran and Ray -> Start roll")
 check(not rows[3].act.__shown and "nobody" in rows[3].line.__text, "cape: nobody listed it")
-# award dagger 1: game message uses the first name only
+# the game may name candidates by first name only, or first name + realm: all map to our full names
+for mode in ("split", "first", "realm"):
+    O.lua.execute(f"CANDMODE = '{mode}'")
+    check(sorted(lst_keys(O.W.LootCandidates(1))) == sorted(members), "loot candidates as full names (%s): %s" % (mode, sorted(lst_keys(O.W.LootCandidates(1)))))
+O.lua.execute("CANDMODE = 'first'")
+# award dagger 1 (candidates by first name, as seen in game); game message uses the first name only
 rows[0].act.Click(rows[0].act)
 gives = lst(O.g.GIVES)
 check(len(gives) == 1 and gives[0].name == "Dorran Emberfist", "GiveMasterLoot called with Dorran's candidate index")
@@ -712,8 +724,17 @@ check(not any(e.name == "Dorran Emberfist" for e in lst(A.W.Rankings("ms")[DAG])
 rows = [r for r in lp.rows.values() if r.__shown]
 check(len(rows) == 3 and rows[0].target == "Lia Brook", "remaining dagger goes to Lia")
 # bracers tie: start roll -> popups for Dorran and Ray only
-rb2 = [r for r in rows if r.action == "roll"][0]
+def sysmsg(c, text): c.lua.execute("WLG.lootEvents.__scripts.OnEvent(WLG.lootEvents, 'CHAT_MSG_SYSTEM', ...)", text)
+O.lua.execute(f"WLG.rolls[{BRA}] = {{ who = {{ ['Ray Der'] = true, ['Selwyn Marsh'] = true }}, results = {{ ['Ray Der'] = 99 }}, started = GetTime() - 900, ends = GetTime() - 780 }}")
+O.W.RedrawLoot()
+rb2 = [r for r in lp.rows.values() if r.__shown and r.item == BRA][0]
+check(rb2.action == "roll" and "tie" in rb2.line.__text, "an old roll for other players doesn't stand in for this tie")
+O.lua.execute(f"WLG.rolls[{BRA}] = nil")
+sysmsg(O, "Dorran rolls 95 (1-100)")    # rolled before the master looter started the roll
 rb2.act.Click(rb2.act); advance(1)
+check(O.W.rolls[BRA].results["Dorran Emberfist"] is None, "a roll made before Start roll doesn't count")
+sysmsg(O, "Dorran rolls 100 (1-1000)"); sysmsg(O, "Dorran rolls 3 (2-100)")
+check(O.W.rolls[BRA].results["Dorran Emberfist"] is None, "rolls other than (1-100) don't count")
 check(A.W.rollPopup.__shown and C.W.rollPopup.__shown and not B.W.rollPopup.__shown, "roll popup only for the tied players")
 def do_roll(c, value):
     c.W.rollPopup.roll.Click(c.W.rollPopup.roll)
@@ -722,6 +743,8 @@ def do_roll(c, value):
     for d in (O, A, B, C):
         d.lua.execute("WLG.lootEvents.__scripts.OnEvent(WLG.lootEvents, 'CHAT_MSG_SYSTEM', ...)", d.g.RANDOM_ROLL_RESULT % (first, value, 1, 100))
 do_roll(A, 77); do_roll(C, 30)
+sysmsg(O, "Ray rolls 98 (1-100)")
+check(O.W.rolls[BRA].results["Ray Der"] == 30, "only the first roll of each player counts")
 O.W.RedrawLoot()
 rb2 = [r for r in lp.rows.values() if r.__shown and r.item == BRA][0]
 check("77" in rb2.line.__text and "30" in rb2.line.__text and rb2.action == "award" and rb2.target == "Dorran Emberfist", "rolls shown, award to the higher roll")
@@ -767,6 +790,14 @@ check(O.g.LASTPOPUP.which == "WLG_GIVE", "manual give asks for confirmation")
 O.g.StaticPopupDialogs["WLG_GIVE"].OnAccept(None, O.g.LASTPOPUP.dlg.data); advance(2)
 last = lst(C.W.Phase().awards)[-1]
 check(last.item == FEL and last.name == "Ray Der" and last.manual, "manual award logged everywhere")
+ologs = [O.W.ODB().olog[i].text for i in range(1, 5)]
+check(any("undid Cavedweller Bracers" in x for x in ologs) and any("logged Cursed Felblade to Ray Der" in x for x in ologs),
+      "officer log has the undo and the manual give: " + "; ".join(ologs))
+# an undo that arrives before its award: the award stays undone and the officer log says so
+O.lua.execute("WLG.Send('UNDO', WLG.Phase().pid .. '^' .. WLG.Phase().rev .. '^' .. '123.9.Selwyn', 'GUILD')"); advance(2)
+O.lua.execute("local p = WLG.Phase(); WLG.Send('AWARD', p.pid .. '^' .. p.rev .. '^' .. WLG.EncodeAward({ id = '123.9.Selwyn', t = 123, item = %d, name = 'Ray Der', list = 'free', s10 = 0, by = 'Selwyn Marsh', manual = true }), 'GUILD')" % CAPE)
+advance(2)
+check(not any(a.id == "123.9.Selwyn" for a in lst(A.W.Phase().awards)), "an award undone before it arrived stays undone")
 # raider can't send awards / undo / reset
 A.lua.execute("WLG.Send('UNDO', WLG.Phase().pid .. '^' .. WLG.Phase().rev .. '^' .. WLG.Phase().awards[1].id, 'GUILD')")
 A.lua.execute("WLG.Send('RESET', '1', 'GUILD')")

@@ -6,7 +6,8 @@ local ROLL_TIME = 120
 local ROW_H = 44
 
 W.fakeLoot = nil         -- /wlg dev lootwin: a pretend loot window for solo tests
-W.rolls = {}             -- item -> { who = { name = true }, order = { names }, results = { name = roll }, ends = GetTime() }
+W.rolls = {}             -- item -> { who = { name = true }, results = { name = roll }, started, ends = GetTime() }
+local STALE = 15 * 60    -- a finished roll older than this is forgotten (the same item dropping again rolls anew)
 local pending = {}       -- item -> name we just gave it to (backup for reading the loot message)
 
 ---------------------------------------------------------------------------
@@ -64,6 +65,28 @@ function W.LootSlots()
     return out
 end
 
+-- The game's name for a loot candidate -> our "First Last" key. On Forever the candidate can come as the first name
+-- alone, first name and surname apart, or with a realm: match it against the full names in the group.
+local function firstWord(s) return s and s:match("^(%S+)") end
+local function candidateKey(name, second, group)
+    local tries = {}
+    if name:find(" ", 1, true) then
+        tries[1] = W.NameKey(name)
+    else
+        if type(second) == "string" and second ~= "" then tries[#tries + 1] = W.NameKey(name .. " " .. second) end
+        tries[#tries + 1] = W.NameKey(name)
+    end
+    for _, k in ipairs(tries) do if k and group[k] then return k end end
+    -- first name only: the one group member with that first name (two of them: don't guess)
+    local first, hit, dup = firstWord(W.NameKey(name)), nil, false
+    for full in pairs(group) do
+        if firstWord(full) == first then dup = hit ~= nil; hit = full end
+    end
+    if hit and not dup then return hit end
+    return tries[1]
+end
+W.CandidateKey = candidateKey
+
 -- players the game lets me give this slot to: name -> candidate index
 function W.LootCandidates(slot)
     local map = {}
@@ -72,11 +95,12 @@ function W.LootCandidates(slot)
         for name in pairs(W.Present()) do i = i + 1; map[name] = i end
         return map
     end
+    local group = W.Present()
     for i = 1, 40 do
         local ok, name, second = pcall(GetMasterLootCandidate, slot, i)
         if ok and type(name) == "string" and name ~= "" and not W.IsSecret(name, second) then
-            local full = (type(second) == "string" and second ~= "") and (name .. " " .. second) or name
-            local key = W.NameKey(full)
+            local key = candidateKey(name, second, group)
+            W.Debug(string.format("loot candidate %d: %q %q -> %s", i, name, tostring(second), tostring(key)))
             if key then map[key] = i end
         end
     end
@@ -114,9 +138,18 @@ function W.Allocate(item, copies, present)
     return out
 end
 
+-- the roll that belongs to this tie: started for (at least) these players and not stale
+function W.RollFor(item, tie)
+    local r = W.rolls[item]
+    if not r then return nil end
+    if GetTime() > r.ends + STALE then W.rolls[item] = nil return nil end
+    for _, e in ipairs(tie) do if not r.who[e.name] then return nil end end
+    return r
+end
+
 -- for a tie: players ordered by roll (no roll = last), and whether the roll is finished
 function W.RollOrder(item, tie)
-    local r = W.rolls[item]
+    local r = W.RollFor(item, tie)
     local list = {}
     for _, e in ipairs(tie) do list[#list + 1] = { e = e, roll = r and r.results[e.name] } end
     table.sort(list, function(a, b)
@@ -137,7 +170,7 @@ end
 function W.StartRoll(item, tie)
     local names, who = {}, {}
     for _, e in ipairs(tie) do names[#names + 1] = e.name; who[e.name] = true end
-    W.rolls[item] = { who = who, results = {}, ends = GetTime() + ROLL_TIME }
+    W.rolls[item] = { who = who, results = {}, started = GetTime(), ends = GetTime() + ROLL_TIME }
     local data = item .. "~" .. ROLL_TIME .. "~" .. table.concat(names, ",")
     local chan = W.GroupChannel()
     if chan and not W.fakeLoot then W.Send("ROLL", data, chan) end
@@ -180,21 +213,24 @@ local function resolve(raw, candidates)
 end
 W.ResolveName = resolve
 
+-- A /roll counts only while a roll the master looter started is open, only (1-100), only for a player in that tie,
+-- and only their first roll. Someone tied on several items at once: each roll goes to the oldest open roll they
+-- haven't rolled for yet (the order their popups come up in).
 function W.OnSystemMessage(msg)
     if type(msg) ~= "string" or W.IsSecret(msg) or not next(W.rolls) then return end
     local pat = patternFrom(RANDOM_ROLL_RESULT or "%s rolls %d (%d-%d)")
     local who, roll, low, high = msg:match(pat)
     if not who or tonumber(low) ~= 1 or tonumber(high) ~= 100 then return end
-    local now = GetTime()
-    for item, r in pairs(W.rolls) do
-        if now < r.ends then
+    local now, best, bestName = GetTime(), nil, nil
+    for _, r in pairs(W.rolls) do
+        if now >= r.started and now < r.ends then
             local name = resolve(who, r.who)
-            if name and not r.results[name] then
-                r.results[name] = tonumber(roll)
-                if W.RedrawLoot then W.RedrawLoot() end
-                return
-            end
+            if name and not r.results[name] and (not best or r.started < best.started) then best, bestName = r, name end
         end
+    end
+    if best then
+        best.results[bestName] = tonumber(roll)
+        if W.RedrawLoot then W.RedrawLoot() end
     end
 end
 
@@ -209,9 +245,14 @@ function W.GiveTo(slot, item, name)
         W.RedrawLoot()
         return true
     end
-    local idx = W.LootCandidates(slot)[name]
+    local cands = W.LootCandidates(slot)
+    local idx = cands[name] or cands[firstWord(name)]
     if not idx then
-        W.Print("|cffff4040" .. name .. " can't receive this item|r (not in range or not eligible).")
+        local offered = {}
+        for n in pairs(cands) do offered[#offered + 1] = n end
+        table.sort(offered)
+        W.Print("|cffff4040" .. name .. " can't receive this item|r (not in range or not eligible). The game offers: " ..
+            (#offered > 0 and table.concat(offered, ", ") or "nobody") .. ".")
         return false
     end
     pending[item] = { name = name, t = GetTime() }
@@ -381,7 +422,7 @@ function W.RedrawLoot()
         elseif a.kind == "tie" then
             r.tie = a.tie
             local order, done = W.RollOrder(s.item, a.tie)
-            local roll = W.rolls[s.item]
+            local roll = W.RollFor(s.item, a.tie)
             if not roll then
                 local names = {}
                 for _, e in ipairs(a.tie) do names[#names + 1] = nameOf(e) end

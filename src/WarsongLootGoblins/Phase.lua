@@ -502,6 +502,8 @@ end
 function W.ApplyUndo(id, rev, from)
     local p = W.Phase()
     if not p then return false end
+    if p.undone and p.undone[id] then return false end
+    p.undone = p.undone or {}
     for i, a in ipairs(p.awards) do
         if a.id == id then
             table.remove(p.awards, i)
@@ -517,7 +519,12 @@ function W.ApplyUndo(id, rev, from)
             return true
         end
     end
-    return false
+    -- an award we haven't seen yet: remember the undo so it can't come back later through a sync
+    p.undone[id] = true
+    p.rev = math.max(p.rev, rev or 0)
+    if W.MyRole() == "officer" then W.OLog(string.format("%s undid an award this client never got (%s).", from, id)) end
+    redraw()
+    return true
 end
 
 function W.UndoAward(id)

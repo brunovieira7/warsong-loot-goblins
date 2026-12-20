@@ -304,7 +304,7 @@ local function drawLog()
         local r = logRow(1); r:SetText("Nothing logged yet."); r:ClearAllPoints(); r:SetPoint("TOPLEFT", 6, -4); r:Show()
     end
     logv.child:SetHeight(-y + 10)
-    logv.header:SetText(string.format("Officer log  |cff9d9d9d(%d)|r   |cff808080submissions, resubmissions and clears seen by this officer|r", #log))
+    logv.header:SetText(string.format("Officer log  |cff9d9d9d(%d)|r   |cff808080submissions, phase changes, awards, gives and undos seen by this officer|r", #log))
 end
 
 ---------------------------------------------------------------------------

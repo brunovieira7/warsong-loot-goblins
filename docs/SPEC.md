@@ -71,3 +71,12 @@ thats the description of what we need to do. keep it. tell me if you have any qu
     Officers log trades/fixes by clicking an item in the Phase tab -> pick player (manual award).
   * TEST: Reset (test) button bottom-left for everyone; officers can reset every client (RESET msg, officers only).
   * Dev: /wlg dev lootwin (pretend loot window), /wlg sim raid, /wlg sim award. Harness 175 checks.
+- 2026-12-20 fixes after the RFC test:
+  * Award to failed ("X can't receive this item") while Give to... worked: the game's loot candidates came without the
+    surname. Candidates are now matched to the group's full names (first+surname, name alone, or unique first name);
+    the error lists who the game offers.
+  * Rolls: a /roll counts only after the master looter clicks Start roll, only (1-100), only for players in that tie,
+    only their first roll; several open rolls: each roll goes to the oldest one the player hasn't rolled for. A roll
+    left over from an earlier drop of the same item (other players, or finished 15+ min ago) no longer stands in.
+  * Undo that arrives before its award is remembered (the award can't come back) and logged; awards, gives and undos
+    are listed in the Officer log.

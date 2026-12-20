@@ -14,9 +14,9 @@ Local, uncommitted setup (game paths, account, push details): `CLAUDE.local.md`,
   awards, loot log with Undo, manual give, version check, test Reset.
 - Verified in game (solo): window, lists, search, collapse, send/lock with a simulated officer, officer views,
   real guild roster via C_Club.
-- NOT yet verified in game: messages between two real players, master loot (panel position next to LootFrame,
-  GetMasterLootCandidate order, the name format in "X receives loot" and "X rolls N (1-100)" messages), START RAID in a
-  real group. First real test planned: RFC with an officer (see "Test plan" below).
+- RFC test with a real officer (20 Dec 2026): sync, phase, panel, Give to..., Undo and manual give worked. Fixed after
+  it: Award to (candidate names), roll counting rules, undo before its award. Still to see in game: the fixed Award,
+  rolls, and award/undo lines in the Officer log of the officer who did NOT act.
 
 ## Layout
 
@@ -35,7 +35,7 @@ deploy.ps1                copy src into the game's AddOns folder and verify hash
 
 ```powershell
 pip install -r tools/requirements.txt
-python tools/harness.py src/WarsongLootGoblins      # must end with "0 failures" (175 checks at v0.4.0)
+python tools/harness.py src/WarsongLootGoblins      # must end with "0 failures" (184 checks)
 python tools/gen_data.py tools/items.txt src/WarsongLootGoblins/Data.lua   # after editing items.txt
 .\deploy.ps1                                         # copy into Interface\AddOns (path: -AddOns, deploy.local.txt or default)
 ```
@@ -66,7 +66,9 @@ Always run the harness before deploying, and add checks for anything new. The ow
 - `C_ChatInfo.SendAddonMessage` returns `Enum.SendAddonMessageResult`; `AddOnMessageLockdown` happens during boss
   encounters: the queue waits and retries. Frames must stay under 255 bytes (we use 200-byte data chunks).
 - Master loot: `C_PartyInfo.GetLootMethod()` -> method, partyID, raidID (`Enum.LootMethod.Masterlooter`);
-  `GetMasterLootCandidate(slot, i)` returns first name and surname separately; `GiveMasterLoot(slot, i)`.
+  `GetMasterLootCandidate(slot, i)` gave only the first name in the RFC test (Award failed, Give to... worked): candidates
+  are mapped to "First Last" by matching the group (W.CandidateKey: first+second, name alone, else unique first name).
+  `/wlg debug` prints each candidate's raw values. `GiveMasterLoot(slot, i)`.
 - Reference addon on this client: `EllesmereUISimpleLootCouncil` (in the AddOns folder) — copy its patterns.
 - Hand-built drop-downs; UIPanelButtonTemplate, BackdropTemplate, UIPanelScrollFrameTemplate, UICheckButtonTemplate,
   InputBoxTemplate, StaticPopupDialogs work. The ScrollBar "down" texture is a double arrow: rotate the "up" one.
