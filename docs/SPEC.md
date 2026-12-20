@@ -97,3 +97,14 @@ thats the description of what we need to do. keep it. tell me if you have any qu
   tooltip with each raid attended/missed); START RAID raid-team filter; not-a-raider message; v0.4 saved awards are
   split on load (W.MigrateDB). Harness 202 checks.
 
+## Decisions round 4 (2026-12-20, after v0.5.0 worked in game)
+- Options: officers choose which guild ranks are raid leaders (officer screens) and which are raiders: two lists with
+  add / remove, from the guild's ranks.
+- Export to CSV on the Phase (rankings) page and the Attendance page: a window with the CSV selected, to copy.
+- Every submission gets a "Starts with" box (50); an officer can lower it (45, 44...) for late joiners.
+
+- 2026-12-20 v0.6.0 (PROTO 4): rank choice (db.ranks, RANKS, HI carries its time so late logins catch up; GM rank
+  always officer; an officer can't drop their own rank; Reset (test) keeps it); "Starts with" on every submission and
+  waiting row, shared between officers (db.starts, STP, third digest part) and used by START PHASE / Add to phase;
+  CSV export window (Phase: every ranking line, both lists; Attendance: one column per raid). Harness 236 checks.
+

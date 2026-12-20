@@ -7,7 +7,7 @@ next to the loot window with the right winner, ties go to /roll, awards are logg
 Full requirements, every decision the owner made, and the build log: `docs/SPEC.md` (read it before changing behaviour).
 Local, uncommitted setup (game paths, account, push details): `CLAUDE.local.md`, if present.
 
-## Status (v0.5.0, 20 Dec 2026)
+## Status (v0.6.0, 20 Dec 2026)
 
 - Built: lists + submissions + LOCKED state, officer sync, PHASE + rankings, late joiners, phase picker
   (Phase 1: Hyjal Summit, Phase 2: Ragefire Chasm for testing), START RAID attendance, master loot panel with ties/rolls,
@@ -17,6 +17,8 @@ Local, uncommitted setup (game paths, account, push details): `CLAUDE.local.md`,
 - RFC test with a real officer (20 Dec 2026): sync, phase, panel, Give to..., Undo and manual give worked. Fixed after
   it: Award to (candidate names), roll counting rules, undo before its award. Still to see in game: the fixed Award,
   rolls, and award/undo lines in the Officer log of the officer who did NOT act.
+- v0.5.0 confirmed working in game by the owner. v0.6.0 (not yet seen in game): rank choice in Options, "Starts with"
+  on every submission, CSV export (Phase, Attendance).
 
 ## Layout
 
@@ -35,7 +37,7 @@ deploy.ps1                copy src into the game's AddOns folder and verify hash
 
 ```powershell
 pip install -r tools/requirements.txt
-python tools/harness.py src/WarsongLootGoblins      # must end with "0 failures" (202 checks)
+python tools/harness.py src/WarsongLootGoblins      # must end with "0 failures" (236 checks)
 python tools/gen_data.py tools/items.txt src/WarsongLootGoblins/Data.lua   # after editing items.txt
 .\deploy.ps1                                         # copy into Interface\AddOns (path: -AddOns, deploy.local.txt or default)
 ```
@@ -88,7 +90,7 @@ act on; confirmation popups for anything that changes shared data; English UI.
 | Sync.lua | roster, officer check, submissions (SUB/Q/ST/CLR), officer sync (HI/DIG/REC/TOMB), version check (OLD), phase picker (CONTENT), test reset (RESET). |
 | Phase.lua | phase snapshot, rankings/scores, late joiners, raids, awards, undo. |
 | UI.lua | main window, My lists, tabs, phase picker, Reset button, `W.ui` helpers. |
-| OfficerUI.lua | Raiders/Submissions tab (requests, waiting + starting points, in phase), Officer log, Attendance, Options (bonus per raid). |
+| OfficerUI.lua | Raiders/Submissions tab (requests, waiting, "Starts with" on every submission, in phase), Officer log, Attendance (+ CSV), Options (bonus per raid, raid leader / raider ranks). |
 | PhaseUI.lua | Phase tab (rankings, MS/OS, search, START RAID, officer manual give). |
 | Loot.lua | master loot panel, allocation, rolls, roll popup, award recording from CHAT_MSG_LOOT. |
 | LootUI.lua | Loot log tab, Undo. |
@@ -97,13 +99,14 @@ act on; confirmation popups for anything that changes shared data; English UI.
 Scores are stored APART and only added up for display: list points `base = start - (pos - 1)` and raids attended
 (awards save both at award time). Totals are in hundredths (`sc`): `base * 100 + raids * bonus`, where `bonus` is the
 phase's bonus per raid in hundredths (default 10 = 0.1; officers change it in Options, PSET). UI always shows the total.
-START RAID counts only raid team members (rank "Raid" or officers) in the group. Main spec always beats off spec.
+START RAID counts only raid team members (raider or raid leader ranks) in the group. Main spec always beats off spec.
 Awarded players leave that item's ranking; others keep their scores.
 
 ### Wire protocol (PROTO 3)
 
 Frame: `PROTO \t VERSION \t CMD \t MSGID \t PART \t PARTS \t DATA`. Every handler checks the sender's real guild rank
-(officer = rank index 0-1, raider = rank named "Raid"). Never trust a role claimed inside a payload.
+via `W.RankRole`: the ranks officers chose in Options (`db.ranks`, RANKS; the guild master's rank is always an officer),
+defaults until then: officer = rank index 0-1, raider = rank named "Raid". Never trust a role claimed inside a payload.
 
 | Cmd | Channel | From | Data |
 |---|---|---|---|
@@ -111,8 +114,10 @@ Frame: `PROTO \t VERSION \t CMD \t MSGID \t PART \t PARTS \t DATA`. Every handle
 | Q | whisper -> officers | raider | (empty) status request |
 | ST | whisper -> raider | officer | `phase~subT~clearT~pid~rev~auth~asked~cid~contentT` |
 | CLR | guild | officer | `name~t` |
-| HI / OLD | guild / whisper | anyone / officer | version |
-| DIG / REC / TOMB | whisper | officer <-> officer | `cid~cT@digest`, `cid@record`, `cid@name:t,...` |
+| HI / OLD | guild / whisper | anyone / officer | `version~ranksT` / version |
+| DIG / REC / TOMB | whisper | officer <-> officer | `cid~cT@subs;clears;starts` (each `name:t,...`), `cid@record`, `cid@name:t,...` |
+| STP | guild or whisper | officer | `cid@name~points~t` starting points ("Starts with"; newest t wins; used at START PHASE / Add to phase) |
+| RANKS | guild or whisper | officer | `t~by~officer ranks~raider ranks` (comma lists; newest t wins); empty = "send me yours" |
 | CONTENT | guild | officer | `cid~t` (newest t wins) |
 | RESET | guild | officer | TEST ONLY: wipe every client |
 | PSNAP / PSYNC | guild or whisper | officer / anyone | snapshot `pid~t~by~rev~cid~bonus~bonusT ^ P<rec~start> ^ R<raid> ^ A<award>` |

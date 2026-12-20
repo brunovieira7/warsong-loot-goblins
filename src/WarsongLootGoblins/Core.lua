@@ -2,7 +2,7 @@
 local ADDON = ...
 WLG = WLG or {}
 local W = WLG
-W.VERSION = "0.5.0"
+W.VERSION = "0.6.0"
 W.MAX_SCORE = 50
 
 -- this client exposes item info under C_Item; the old globals may be missing
@@ -134,14 +134,31 @@ function W.CharKey()
     return first or "?"
 end
 
+-- Guild rank -> role. Officers choose which ranks are raid leaders (officer screens) and which are raiders in
+-- Options (db.ranks, shared with RANKS). Until they do: rank index 0-1 = officer, rank "Raid" = raider.
+-- The guild master's rank (index 0) is always an officer.
+W.DEFAULT_RAIDER_RANK = "Raid"
+function W.RankRole(rankName, rankIndex)
+    if rankIndex == 0 then return "officer" end
+    local cfg = W.db and W.db.ranks
+    if cfg then
+        if rankName and cfg.officer[rankName] then return "officer" end
+        if rankName and cfg.raider[rankName] then return "raider" end
+        return "none"
+    end
+    if rankIndex and rankIndex <= 1 then return "officer" end
+    if rankName == W.DEFAULT_RAIDER_RANK then return "raider" end
+    return "none"
+end
+
 -- returns "officer", "raider", "none", or "loading"
 function W.Role()
     if not IsInGuild or not IsInGuild() then return "none" end
     local guildName, rankName, rankIndex = GetGuildInfo("player")
     if not guildName or rankIndex == nil then return "loading" end
-    if rankIndex <= 1 then return "officer" end
-    if rankName == "Raid" then return "raider" end
-    return "none", rankName
+    local r = W.RankRole(rankName, rankIndex)
+    if r == "none" then return "none", rankName end
+    return r
 end
 
 ---------------------------------------------------------------------------

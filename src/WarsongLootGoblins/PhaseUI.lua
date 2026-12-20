@@ -20,7 +20,7 @@ pv.heads, pv.rows = {}, {}
 ---------------------------------------------------------------------------
 local function listButton(key, label, x)
     local b = CreateFrame("Button", nil, pv, "UIPanelButtonTemplate")
-    b:SetSize(100, 22)
+    b:SetSize(84, 22)
     b:SetPoint("TOPLEFT", x, -5)
     b:SetText(label)
     b:SetScript("OnClick", function() W.phaseList = key; W.Redraw() end)
@@ -31,12 +31,12 @@ local function listButton(key, label, x)
     b:SetScript("OnLeave", U.hideTooltip)
     return b
 end
-pv.msBtn = listButton("ms", "Main spec", 280)
-pv.osBtn = listButton("os", "Off spec", 384)
+pv.msBtn = listButton("ms", "Main spec", 270)
+pv.osBtn = listButton("os", "Off spec", 356)
 
 local hide = CreateFrame("CheckButton", nil, pv, "UICheckButtonTemplate")
 hide:SetSize(24, 24)
-hide:SetPoint("TOPLEFT", 490, -4)
+hide:SetPoint("TOPLEFT", 444, -4)
 hide.label = pv:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 hide.label:SetPoint("LEFT", hide, "RIGHT", 0, 1)
 hide.label:SetText("Only listed items")
@@ -44,7 +44,7 @@ hide:SetScript("OnClick", function(self) W.db.phaseHideEmpty = self:GetChecked()
 pv.hide = hide
 
 local search = CreateFrame("EditBox", "WarsongLootGoblinsPhaseSearch", pv, "InputBoxTemplate")
-search:SetSize(150, 20)
+search:SetSize(136, 20)
 search:SetPoint("TOPRIGHT", -34, -5)
 search:SetAutoFocus(false)
 search:SetMaxLetters(40)
@@ -61,6 +61,32 @@ search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
 search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
 pv.search = search
 
+-- every ranking, both lists, as CSV (one line per player per item)
+function W.PhaseCSV()
+    local p = W.Phase()
+    if not p then return nil end
+    local rows = { { "List", "Boss", "Item", "Item ID", "Place", "Player", "Class", "List points", "Raids", "Score" } }
+    for _, key in ipairs({ "ms", "os" }) do
+        local ranks = W.Rankings(key)
+        for _, b in ipairs(WLG_DATA.bosses) do
+            for _, it in ipairs(b.items) do
+                local place = 0
+                for _, g in ipairs(W.RankGroups(ranks[it.id])) do
+                    place = place + 1
+                    for _, e in ipairs(g.who) do
+                        rows[#rows + 1] = { key == "ms" and "Main spec" or "Off spec", b.name, it.name, it.id, place, e.display,
+                            e.class or "", e.base, e.raids, W.FormatScore(e.sc) }
+                    end
+                end
+            end
+        end
+    end
+    return W.ContentName(p.cid) .. " rankings  |cff9d9d9d(" .. (#rows - 1) .. " lines, " .. date("%d/%m %H:%M") .. ")|r", W.CSV(rows)
+end
+pv.export = U.exportButton(pv, W.PhaseCSV, "Every item's ranking (main spec and off spec) as CSV, to paste into a spreadsheet. " ..
+    "Players already given an item aren't in its ranking (see the Loot log).")
+pv.export:SetPoint("TOPLEFT", 560, -5)
+
 pv.none = pv.child:CreateFontString(nil, "OVERLAY", "GameFontDisable")
 pv.none:SetPoint("TOPLEFT", 6, -8)
 pv.none:Hide()
@@ -73,7 +99,7 @@ if raidBtn.SetMotionScriptsWhileDisabled then raidBtn:SetMotionScriptsWhileDisab
 raidBtn:SetScript("OnEnter", function(self)
     local ok, why = W.CanStartRaid()
     U.textTooltip(self, "START RAID", ok and ("Logs tonight's raid. The " .. why .. " raid team members in your group right now get +" ..
-        W.FormatScore(W.Bonus()) .. " on every item, for the rest of the phase. Late arrivals don't. Guests and guild members without the Raid rank don't count.") or why)
+        W.FormatScore(W.Bonus()) .. " on every item, for the rest of the phase. Late arrivals don't. Guests and guild members without a raider rank (" .. W.RaiderRanksText() .. ") don't count.") or why)
 end)
 raidBtn:SetScript("OnLeave", U.hideTooltip)
 raidBtn:SetScript("OnClick", function()

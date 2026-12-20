@@ -136,7 +136,7 @@ local function sim(rest)
     elseif cmd == "raider" then
         local name, class = splitNameClass(args)
         if name == "" or not class then W.Print("usage: /wlg sim raider First Last CLASS") return end
-        addPlayer(name, 3, "Raid", class)
+        addPlayer(name, 3, (select(2, W.RankLists()))[1] or "Raid", class)
         if W.MyRole() ~= "officer" then W.Print("[sim] " .. name .. " added. Turn on /wlg dev officer to receive their lists.") return end
         simSubmit(name)
     elseif cmd == "again" then
@@ -159,7 +159,7 @@ local function sim(rest)
         for i = 1, 8 do
             local class = CLASSES[math.random(#CLASSES)]
             local name = FIRST[i] .. " Simson"
-            addPlayer(name, 3, "Raid", class)
+            addPlayer(name, 3, (select(2, W.RankLists()))[1] or "Raid", class)
             local ms, os = randomLists(class)
             local specs = W.SPECS[class]
             p.recs[name] = { name = name, display = name, class = class, spec = specs[math.random(#specs)], t = t - 100 + i, ms = ms, os = os, start = 50 }

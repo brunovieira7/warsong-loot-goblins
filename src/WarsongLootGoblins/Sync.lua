@@ -124,9 +124,7 @@ end
 
 local function roleOf(m)
     if not m then return "none" end
-    if m.rankIndex and m.rankIndex <= 1 then return "officer" end
-    if m.rankName == "Raid" then return "raider" end
-    return "none"
+    return W.RankRole(m.rankName, m.rankIndex)
 end
 
 -- our own role, with the local-only test switch
@@ -153,6 +151,152 @@ function W.OnlineOfficers()
     return list
 end
 
+---------------------------------------------------------------------------
+-- Which guild ranks are raid leaders (officers) and which are raiders (officers choose in Options)
+--   W.db.ranks = { officer = { rank name -> true }, raider = { ... }, t, by }   nil = defaults (see W.RankRole)
+--   RANKS (guild or whisper, officer): t~by~officer ranks~raider ranks (comma separated); empty data = "send me yours"
+---------------------------------------------------------------------------
+-- every guild rank we can see: { { index (0 = GM), name }, ... } in rank order
+function W.GuildRanks()
+    local byName = {}
+    local function add(name, index)
+        if not name or name == "" or W.IsSecret(name) or index == nil or W.IsSecret(index) then return end
+        if not byName[name] or index < byName[name] then byName[name] = index end
+    end
+    if GuildControlGetNumRanks and GuildControlGetRankName then
+        local ok, n = pcall(GuildControlGetNumRanks)
+        if ok and type(n) == "number" and not W.IsSecret(n) then
+            for i = 1, n do
+                local ok2, name = pcall(GuildControlGetRankName, i)
+                if ok2 then add(name, i - 1) end
+            end
+        end
+    end
+    for _, m in pairs(W.roster) do if not m.sim then add(m.rankName, m.rankIndex) end end
+    if IsInGuild and IsInGuild() then
+        local _, rankName, rankIndex = GetGuildInfo("player")
+        add(rankName, rankIndex)
+    end
+    local list = {}
+    for name, index in pairs(byName) do list[#list + 1] = { name = name, index = index } end
+    table.sort(list, function(a, b) if a.index ~= b.index then return a.index < b.index end return a.name < b.name end)
+    return list
+end
+
+function W.RankIndexOf(name)
+    for _, r in ipairs(W.GuildRanks()) do if r.name == name then return r.index end end
+end
+
+-- rank names that work as officers / raiders right now (the guild master's rank is always an officer: left out)
+function W.RankLists()
+    local ranks = W.GuildRanks()
+    local cfg = W.db.ranks
+    local off, raid = {}, {}
+    local function sorted(set)
+        local out = {}
+        for name in pairs(set) do out[#out + 1] = name end
+        table.sort(out, function(a, b)
+            local ia, ib = W.RankIndexOf(a) or 99, W.RankIndexOf(b) or 99
+            if ia ~= ib then return ia < ib end
+            return a < b
+        end)
+        return out
+    end
+    if cfg then return sorted(cfg.officer), sorted(cfg.raider) end
+    for _, r in ipairs(ranks) do
+        if r.index == 1 then off[#off + 1] = r.name end
+    end
+    raid[1] = W.DEFAULT_RAIDER_RANK
+    return off, raid
+end
+
+function W.GMRankName()
+    for _, r in ipairs(W.GuildRanks()) do if r.index == 0 then return r.name end end
+end
+
+-- "Raid" / "Raid or Core"
+function W.RaiderRanksText()
+    local _, raid = W.RankLists()
+    if #raid == 0 then return "raider" end
+    return table.concat(raid, " or ")
+end
+
+local function rankSet(list) local s = {} for _, n in ipairs(list) do s[n] = true end return s end
+local function encodeRanks(c)
+    local o, r = {}, {}
+    for n in pairs(c.officer) do o[#o + 1] = n end
+    for n in pairs(c.raider) do r[#r + 1] = n end
+    table.sort(o); table.sort(r)
+    return table.concat({ c.t, c.by, table.concat(o, ","), table.concat(r, ",") }, "~")
+end
+local function decodeRanks(s)
+    local t, by, o, r = s:match("^(%d+)~([^~]+)~([^~]*)~([^~]*)$")
+    if not t then return nil end
+    local c = { t = tonumber(t), by = by, officer = {}, raider = {} }
+    for n in o:gmatch("[^,]+") do c.officer[n] = true end
+    for n in r:gmatch("[^,]+") do c.raider[n] = true end
+    return c
+end
+W.EncodeRanks, W.DecodeRanks = encodeRanks, decodeRanks
+
+-- a rank name we can send (our separators can't be in it)
+function W.RankNameOk(name) return name and name ~= "" and not name:find("[~,%^@\t]") end
+
+function W.ApplyRanks(c, from)
+    local old = W.db.ranks
+    if old and c.t <= old.t then return false end
+    W.db.ranks = c
+    if W.InvalidateRankings then W.InvalidateRankings() end
+    local off, raid = W.RankLists()
+    if W.MyRole() == "officer" then
+        W.OLog(string.format("%s set the raid leader ranks to %s and the raider ranks to %s.", c.by,
+            #off > 0 and table.concat(off, ", ") or "(guild master only)", #raid > 0 and table.concat(raid, ", ") or "(none)"))
+    end
+    -- what we may do changed: ask the officers again where we stand
+    if W.status then W.status.known = false end
+    if W.RequestRedraw then W.RequestRedraw() end
+    return true
+end
+
+-- why this choice can't be made (nil = fine)
+function W.RanksProblem(officerList, raiderList)
+    if W.MyRole() ~= "officer" then return "Only officers change the ranks." end
+    for _, l in ipairs({ officerList, raiderList }) do
+        for _, n in ipairs(l) do
+            if not W.RankNameOk(n) then return "The rank \"" .. tostring(n) .. "\" has ~ , ^ or @ in its name: rename it in the guild first." end
+        end
+    end
+    local _, myRank, myIndex = GetGuildInfo("player")
+    if not W.devOfficer and myIndex ~= 0 and not rankSet(officerList)[myRank] then
+        return "That would take the officer screens away from your own rank (" .. tostring(myRank) .. "). Ask another officer."
+    end
+end
+
+-- officer: set both lists (rank names). Returns false, why when it isn't allowed.
+function W.SetRanks(officerList, raiderList)
+    local why = W.RanksProblem(officerList, raiderList)
+    if why then return false, why end
+    local o, r = rankSet(officerList), rankSet(raiderList)
+    local gm = W.GMRankName()
+    if gm then o[gm], r[gm] = nil, nil end
+    for n in pairs(o) do r[n] = nil end
+    local old = W.db.ranks
+    local c = { officer = o, raider = r, t = math.max(now(), (old and old.t or 0) + 1), by = W.myName }
+    W.ApplyRanks(c, W.myName)
+    W.Send("RANKS", encodeRanks(c), "GUILD")
+    return true
+end
+
+W.handlers.RANKS = function(data, from)
+    if data == "" then
+        if W.MyRole() == "officer" and W.db.ranks then W.Send("RANKS", encodeRanks(W.db.ranks), "WHISPER", from) end
+        return
+    end
+    if not W.IsOfficer(from) then return end
+    local c = decodeRanks(data)
+    if c then W.ApplyRanks(c, from) end
+end
+
 -- raiders + officers in the guild (for "not submitted yet")
 function W.RaidTeam()
     local list = {}
@@ -173,6 +317,7 @@ local function odb()
     db.clears = db.clears or {}   -- name -> time an officer cleared them
     db.olog = db.olog or {}       -- newest first: { t, text }
     db.state = db.state or { phase = "LOCK", t = 0 }
+    db.starts = db.starts or {}   -- name -> { v = starting points, t, by } (officers choose; newest t wins)
     return db
 end
 W.ODB = odb
@@ -386,6 +531,47 @@ function W.HandleClear(name, t, by)
     if W.RequestRedraw then W.RequestRedraw() end
 end
 
+---------------------------------------------------------------------------
+-- Starting points: what a raider's first choice is worth (50 unless an officer lowers it for a late joiner)
+--   STP (guild or whisper, officer): cid@name~points~t
+---------------------------------------------------------------------------
+function W.StartOf(name)
+    local s = odb().starts[name]
+    return s and s.v or W.MAX_SCORE
+end
+
+function W.ApplyStart(name, v, t, by)
+    local db = odb()
+    local ex = db.starts[name]
+    if ex and t <= ex.t then return false end
+    v = math.max(1, math.min(W.MAX_SCORE, v))
+    db.starts[name] = { v = v, t = t, by = by }
+    if W.MyRole() == "officer" then
+        local r = db.subs[name]
+        W.OLog(string.format("%s set %s's starting points to %d.", by, r and r.display or name, v))
+    end
+    if W.RequestRedraw then W.RequestRedraw() end
+    return true
+end
+
+function W.SetStart(name, v)
+    if W.MyRole() ~= "officer" or v == W.StartOf(name) then return false end
+    local ex = odb().starts[name]
+    local t = math.max(now(), (ex and ex.t or 0) + 1)
+    W.ApplyStart(name, v, t, W.myName)
+    W.Send("STP", W.contentId .. "@" .. name .. "~" .. v .. "~" .. t, "GUILD")
+    return true
+end
+
+local function stpPayload(name, s) return W.contentId .. "@" .. name .. "~" .. s.v .. "~" .. s.t end
+
+H.STP = function(data, from)
+    if W.MyRole() ~= "officer" or not W.IsOfficer(from) then return end
+    local cid, name, v, t = data:match("^(%w+)@([^~]+)~(%d+)~(%d+)$")
+    if not cid or cid ~= W.contentId then return end
+    W.ApplyStart(name, tonumber(v), tonumber(t), from)
+end
+
 function W.ClearSubmission(name)
     if W.MyRole() ~= "officer" then return end
     local t = now()
@@ -417,7 +603,7 @@ function W.ApplyContent(cid, t, by)
     if cid ~= was then
         -- submissions, requests and any phase belong to the old one
         local db = odb()
-        wipe(db.subs); wipe(db.clears)
+        wipe(db.subs); wipe(db.clears); wipe(db.starts)
         if db.requests then wipe(db.requests) end
         if db.auth then wipe(db.auth) end
         if W.db.phase and W.db.phase.cid ~= cid then W.db.phase = nil; db.state.phase = "LOCK" end
@@ -440,7 +626,8 @@ end
 -- TEST ONLY: wipe everything (this client, or every client when an officer asks)
 ---------------------------------------------------------------------------
 function W.ResetLocal()
-    WarsongLootGoblinsDB = nil
+    local ranks = WarsongLootGoblinsDB and WarsongLootGoblinsDB.ranks   -- the guild's rank choice isn't loot data: keep it
+    WarsongLootGoblinsDB = { ranks = ranks }
     W.status = { known = false, waiting = false }
     if W.sim then wipe(W.sim.players); if W.sim.seen then wipe(W.sim.seen) end; W.sim.phase, W.sim.auth, W.sim.cleared = nil, nil, nil end
     W.InitDB()
@@ -464,9 +651,17 @@ H.RESET = function(data, from)
     W.Print(from .. " reset Warsong Loot Goblins for everyone (test).")
 end
 
--- everyone -> guild at login: hello (version check; officers sync with each other)
+-- everyone -> guild at login: hello (version ~ time of our rank choice). Officers sync with each other and send
+-- a newer rank choice; a client that hears of a newer one asks for it.
+function W.HelloPayload() return W.VERSION .. "~" .. (W.db.ranks and W.db.ranks.t or 0) end
 H.HI = function(data, from)
-    if W.MyRole() == "officer" and W.IsOfficer(from) then W.SendDigest(from) end
+    local theirRanks = tonumber(data:match("~(%d+)$") or "0")
+    local mine = W.db.ranks and W.db.ranks.t or 0
+    if W.MyRole() == "officer" then
+        if W.IsOfficer(from) then W.SendDigest(from) end
+        if mine > theirRanks then W.Send("RANKS", encodeRanks(W.db.ranks), "WHISPER", from) end
+    end
+    if theirRanks > mine and W.IsOfficer(from) then W.Send("RANKS", "", "WHISPER", from) end
 end
 
 H.OLD = function(data, from)
@@ -478,11 +673,12 @@ end
 ---------------------------------------------------------------------------
 function W.Digest()
     local db = odb()
-    local s, c = {}, {}
+    local s, c, p = {}, {}, {}
     for name, r in pairs(db.subs) do s[#s + 1] = name .. ":" .. r.t end
     for name, t in pairs(db.clears) do c[#c + 1] = name .. ":" .. t end
-    table.sort(s); table.sort(c)
-    return table.concat(s, ",") .. ";" .. table.concat(c, ",")
+    for name, x in pairs(db.starts) do p[#p + 1] = name .. ":" .. x.t end
+    table.sort(s); table.sort(c); table.sort(p)
+    return table.concat(s, ",") .. ";" .. table.concat(c, ",") .. ";" .. table.concat(p, ",")
 end
 
 function W.SendDigest(to) W.Send("DIG", W.contentId .. "~" .. (W.db.contentT or 0) .. "@" .. W.Digest(), "WHISPER", to) end
@@ -502,8 +698,8 @@ H.DIG = function(data, from)
         if tonumber(cT) > (W.db.contentT or 0) then W.ApplyContent(cid, tonumber(cT), from) else return end
     end
     data = rest
-    local sPart, cPart = data:match("^([^;]*);(.*)$")
-    local theirSubs, theirClears = parsePairs(sPart), parsePairs(cPart)
+    local sPart, cPart, pPart = data:match("^([^;]*);([^;]*);?(.*)$")
+    local theirSubs, theirClears, theirStarts = parsePairs(sPart), parsePairs(cPart), parsePairs(pPart)
     local db = odb()
     -- what they lack
     local tombs = {}
@@ -516,8 +712,12 @@ H.DIG = function(data, from)
         local cleared = theirClears[name] and theirClears[name] >= r.t
         if not cleared and (not their or their > r.t) then W.Send("REC", W.contentId .. "@" .. encodeRec(r), "WHISPER", from) end
     end
+    for name, x in pairs(db.starts) do
+        if not theirStarts[name] or theirStarts[name] < x.t then W.Send("STP", stpPayload(name, x), "WHISPER", from) end
+    end
     -- what we lack: ask them once by sending our digest back
     local weLack = false
+    for name, t in pairs(theirStarts) do if not db.starts[name] or db.starts[name].t < t then weLack = true end end
     for name, t in pairs(theirSubs) do
         local mine = db.subs[name]
         local cleared = db.clears[name] and db.clears[name] >= t
@@ -565,7 +765,7 @@ function W.StartComms()
     -- give the roster a moment, then say hello and ask about our submission
     C_Timer.After(6, function()
         W.ScanRoster()
-        if IsInGuild and IsInGuild() then W.Send("HI", W.VERSION, "GUILD") end
+        if IsInGuild and IsInGuild() then W.Send("HI", W.HelloPayload(), "GUILD") end
         W.QueryStatus(true)
         if W.RequestRedraw then W.RequestRedraw() end
     end)

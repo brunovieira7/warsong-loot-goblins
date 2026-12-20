@@ -382,6 +382,12 @@ advance(10)
 s2 = O2.W.ODB().subs["Dorran Emberfist"]
 check(s2 is not None and s2.t == second.t and lst(s2.ms) == lst(second.ms), "late officer synced the submission")
 check(O2.W.ODB().clears["Dorran Emberfist"] == O1.W.ODB().clears["Dorran Emberfist"], "late officer synced the clear")
+O1.W.SetStart("Dorran Emberfist", 48); advance(3)
+check(O2.W.StartOf("Dorran Emberfist") == 48 and "starting points to 48" in O2.W.ODB().olog[1].text, "starting points reach the other officer (and its log)")
+R.lua.execute("WLG.Send('STP', WLG.contentId .. '@Dorran Emberfist~50~' .. (GetServerTime() + 99), 'GUILD')"); advance(2)
+check(O1.W.StartOf("Dorran Emberfist") == 48, "a raider can't change starting points")
+O2.W.SetStart("Dorran Emberfist", 50); advance(3)
+check(O1.W.StartOf("Dorran Emberfist") == 50, "starting points back to 50")
 
 # officer data loss: raider re-sends automatically
 O1.lua.execute("WLG.ODB().subs = {}"); O2.lua.execute("WLG.ODB().subs = {}")
@@ -555,7 +561,7 @@ L.W.SendLists(); advance(4)
 check(O1.W.ODB().subs["Late Comer"] is not None and "waiting to be added" in O1.W.ODB().olog[1].text, "late lists arrive, waiting")
 O1.W.Redraw()
 wt = [r for r in O1.W.frame.subsView.rows.values() if r.__shown and r.mode == "waiting"]
-check(len(wt) == 1 and wt[0].dd.__text == "Start at: 50", "waiting row with starting points drop-down")
+check(len(wt) == 1 and wt[0].dd.__text == "Starts with: 50", "waiting row with starting points drop-down")
 wt[0].dd.Click(wt[0].dd)
 menu = O1.W.frame.startMenu
 check(menu.__shown, "starting points menu opens")
@@ -563,7 +569,7 @@ b45 = [b for b in menu.buttons.values() if b.value == 45][0]
 b45.Click(b45)
 O1.W.Redraw()
 wt = [r for r in O1.W.frame.subsView.rows.values() if r.__shown and r.mode == "waiting"]
-check(wt[0].dd.__text == "Start at: 45", "picked 45")
+check("45" in wt[0].dd.__text and "Starts with" in wt[0].dd.__text, "picked 45")
 wt[0].btn.Click(wt[0].btn); advance(4)
 for c, nm in ((R, "raider"), (L, "late joiner"), (O1, "officer")):
     rec = c.W.Phase().recs["Late Comer"]
@@ -665,7 +671,18 @@ O.W.Add("ms", FEL)
 for c in (O, A, B, C, D): c.W.SendLists()
 advance(6)
 check(len(list(O.W.ODB().subs.keys())) == 5, "5 submissions")
+O.slash(""); O.W.view = "subs"; O.W.Redraw()
+drow = [r for r in O.W.frame.subsView.rows.values() if r.__shown and r.key == "Away Guy"][0]
+check(drow.mode == "sub" and drow.dd.__shown and drow.dd.__text == "Starts with: 50", "every submission has a 'Starts with: 50' box")
+drow.dd.Click(drow.dd)
+b45 = [b for b in O.W.frame.startMenu.buttons.values() if b.value == 45][0]
+b45.Click(b45); advance(2)
+drow = [r for r in O.W.frame.subsView.rows.values() if r.__shown and r.key == "Away Guy"][0]
+check("45" in drow.dd.__text and O.W.StartOf("Away Guy") == 45, "officer lowered Away Guy to 45 before the start")
+O.slash("")
 O.W.StartPhase(); advance(8)
+check(all(c.W.Phase().recs["Away Guy"].start == 45 and c.W.Phase().recs["Dorran Emberfist"].start == 50 for c in (O, A, B, C, D)),
+      "the phase starts Away Guy at 45, everyone else at 50")
 check(all(c.W.Phase() is not None and c.W.Phase().cid == "rfc" for c in (O, A, B, C, D)), "phase on RFC everywhere")
 ok, why = O.W.CanSetContent()
 check(not ok and "phase is running" in why, "can't switch phase while it runs")
@@ -714,7 +731,7 @@ check(A.W.view == "mine" and not A.W.frame.tabs.att.__shown, "raiders have no At
 P.slash("")
 check(P.W.frame.notice.__shown and "Ask an officer for the Raid rank" in P.W.frame.notice.__text, "non-raider is told to ask for the Raid rank")
 dag = lst(A.W.Rankings("ms")[DAG])
-check([(e.name, e.sc) for e in dag] == [("Dorran Emberfist", 5010), ("Lia Brook", 5010), ("Away Guy", 5000)], "dagger ranking with +0.1: " + str([(e.name, e.sc) for e in dag]))
+check([(e.name, e.sc) for e in dag] == [("Dorran Emberfist", 5010), ("Lia Brook", 5010), ("Away Guy", 4500)], "dagger ranking with +0.1 (Away Guy starts at 45): " + str([(e.name, e.sc) for e in dag]))
 ok, why = O.W.CanStartRaid()
 check(not ok and "that's this raid" in why, "second START RAID within 10 min refused")
 # another officer's start 5 minutes later is the same raid
@@ -826,6 +843,29 @@ check(last.item == FEL and last.name == "Ray Der" and last.manual, "manual award
 ologs = [O.W.ODB().olog[i].text for i in range(1, 5)]
 check(any("undid Cavedweller Bracers" in x for x in ologs) and any("logged Cursed Felblade to Ray Der" in x for x in ologs),
       "officer log has the undo and the manual give: " + "; ".join(ologs))
+# CSV exports
+check(O.lua.eval("""WLG.CSV({ { 'a,b', 'c"d', 3 } })""") == '"a,b","c""d",3', "CSV quoting")
+O.W.view = "phase"; O.W.Redraw()
+ebtn = O.W.frame.phaseView.export
+ebtn.Click(ebtn)
+exf = O.W.frame.export
+lines = exf.box.__text.split("\n")
+check(exf.__shown and lines[0] == "List,Boss,Item,Item ID,Place,Player,Class,List points,Raids,Score", "phase CSV header: " + lines[0])
+check(any(l.startswith("Main spec,") and ",Lia Brook,PRIEST,50,1,50.1" in l and str(DAG) in l for l in lines), "phase CSV has Lia on the dagger at 50.1")
+check(any(l.startswith("Off spec,") and "Dorran Emberfist" in l for l in lines), "phase CSV has off spec lines")
+exf.Hide(exf)
+A.slash(""); A.W.view = "phase"; A.W.Redraw()
+check(A.W.frame.phaseView.export.__shown, "raiders can export the rankings too")
+A.slash("")
+O.W.view = "att"; O.W.Redraw()
+ab = O.W.frame.attView.export
+check(ab.__shown, "attendance has Export CSV")
+ab.Click(ab)
+alines = exf.box.__text.split("\n")
+check(alines[0].startswith("Player,Class,Raids,Of,Bonus,Last raid,") and len(alines[0].split(",")) == 7, "attendance CSV header with one column per raid: " + alines[0])
+check(any(l.startswith("Dorran Emberfist,SHAMAN,1,1,0.1,") and l.endswith(",1") for l in alines) and any(l.startswith("Away Guy,ROGUE,0,1,0,,") and l.endswith(",0") for l in alines),
+      "attendance CSV rows: " + " | ".join(alines[1:3]))
+exf.Hide(exf)
 # an undo that arrives before its award: the award stays undone and the officer log says so
 O.lua.execute("WLG.Send('UNDO', WLG.Phase().pid .. '^' .. WLG.Phase().rev .. '^' .. '123.9.Selwyn', 'GUILD')"); advance(2)
 O.lua.execute("local p = WLG.Phase(); WLG.Send('AWARD', p.pid .. '^' .. p.rev .. '^' .. WLG.EncodeAward({ id = '123.9.Selwyn', t = 123, item = %d, name = 'Ray Der', list = 'free', base = 0, raids = 0, by = 'Selwyn Marsh', manual = true }), 'GUILD')" % CAPE)
@@ -840,6 +880,7 @@ check(len(lst(O.W.Phase().awards)) == 3 and O.W.Phase() is not None, "raider und
 O.W.SetBonus(5); advance(2)
 E.online = True; E.login(); refresh_rosters(); advance(12)
 check(E.W.Bonus() == 5, "late officer got the bonus setting from the snapshot")
+check(E.W.StartOf("Away Guy") == 45, "late officer synced the starting points")
 O.W.SetBonus(10); advance(2)
 check(E.W.contentId == "rfc" and E.W.Phase() is not None and len(lst(E.W.Phase().awards)) == 3 and len(lst(E.W.Phase().raids)) == 1,
       "late officer caught up: RFC, raids and awards")
@@ -863,6 +904,67 @@ check(all(c.W.Phase() is None and c.W.contentId == "hyjal" and not c.W.me.submit
 check(any("reset Warsong Loot Goblins for everyone" in x for x in A.prints()), "raider told about the reset")
 errs = [x for x in sum((c.prints() for c in clients.values()), []) if "error" in x]
 check(not errs, "no errors printed (loot): " + "; ".join(errs[:3]))
+
+###########################################################################
+# Part 7: which guild ranks are raid leaders and raiders (Options)
+###########################################################################
+clients.clear()
+GM = clients["GM"] = Client("Gwen", "Master", "WARRIOR", "Guild Master", 0)
+O  = clients["O"]  = Client("Selwyn", "Marsh", "PALADIN", "Officer", 1)
+RL = clients["RL"] = Client("Rhea", "Leader", "MAGE", "Raid Leader", 2)
+RA = clients["RA"] = Client("Dorran", "Emberfist", "SHAMAN", "Raid", 3)
+CO = clients["CO"] = Client("Cora", "Core", "PRIEST", "Core", 4)
+M  = clients["M"]  = Client("Bob", "Member", "ROGUE", "Member", 5)
+LT = clients["LT"] = Client("Lou", "Later", "HUNTER", "Core", 4, online=False)
+def role(c): return c.lua.eval("(WLG.MyRole())")
+for c in (GM, O, RL, RA, CO, M): c.login()
+refresh_rosters(); advance(8)
+check(role(RL) == "none" and role(CO) == "none" and role(RA) == "raider" and role(O) == "officer", "default ranks: 0-1 officers, Raid raiders: " + str([role(c) for c in (RL, CO, RA, O)]))
+check([r.name for r in lst(O.W.GuildRanks())] == ["Guild Master", "Officer", "Raid Leader", "Raid", "Core", "Member"], "guild ranks in order")
+O.slash(""); O.W.view = "opts"; O.W.Redraw()
+ov = O.W.frame.optsView
+oc, rc = ov.rankCols.officer, ov.rankCols.raider
+def col_texts(col): return [r.text.__text for r in lst(col.rows) if r.__shown]
+check("Guild Master" in col_texts(oc)[0] and "always" in col_texts(oc)[0] and "Officer" in col_texts(oc)[1] and len(col_texts(oc)) == 2, "Options: raid leaders = guild master + Officer: " + str(col_texts(oc)))
+check(col_texts(rc) == ["Raid"], "Options: raiders = Raid")
+check(not lst(oc.rows)[1]["del"].__shown, "can't remove your own rank (no X)")
+oc.add.Click(oc.add)
+menu_names = [b.rank for b in lst(oc.menu.buttons) if b.__shown]
+check(menu_names == ["Raid Leader", "Raid", "Core", "Member"], "add menu offers the other ranks: " + str(menu_names))
+rlb = [b for b in lst(oc.menu.buttons) if b.__shown and b.rank == "Raid Leader"][0]
+rlb.Click(rlb)
+check(O.g.LASTPOPUP.which == "WLG_RANKS" and "Raid Leader" in O.g.LASTPOPUP.a, "adding a rank asks for confirmation")
+O.g.StaticPopupDialogs["WLG_RANKS"].OnAccept(None, O.g.LASTPOPUP.dlg.data); advance(3)
+check(all(c.W.IsOfficer("Rhea Leader") for c in (GM, O, RA, CO, M)) and role(RL) == "officer", "Raid Leader rank is officer on every client")
+check(any("raid leader ranks to Officer, Raid Leader" in x.text for x in lst(GM.W.ODB().olog)), "rank change in the officer log")
+rc.add.Click(rc.add)
+cb = [b for b in lst(rc.menu.buttons) if b.__shown and b.rank == "Core"][0]
+cb.Click(cb)
+O.g.StaticPopupDialogs["WLG_RANKS"].OnAccept(None, O.g.LASTPOPUP.dlg.data); advance(3)
+check(role(CO) == "raider" and RL.W.IsRaider("Cora Core") and role(RA) == "raider", "Core rank added to the raiders everywhere")
+ok, why = O.lua.eval("WLG.SetRanks({ 'Raid Leader' }, { 'Raid', 'Core' })")
+check(not ok and "your own rank" in why, "an officer can't take the officer role from their own rank")
+RA.lua.execute("WLG.Send('RANKS', WLG.EncodeRanks({ t = GetServerTime() + 999, by = 'Dorran Emberfist', officer = { Raid = true }, raider = {} }), 'GUILD')"); advance(2)
+check(not O.W.IsOfficer("Dorran Emberfist") and role(RA) == "raider", "a raider can't change the ranks")
+# the new officer rank uses it: take Raid off the raiders
+RL.slash(""); RL.W.view = "opts"; RL.W.Redraw()
+rrc = RL.W.frame.optsView.rankCols.raider
+rraid = [r for r in lst(rrc.rows) if r.__shown and r.rank == "Raid"][0]
+rraid["del"].Click(rraid["del"])
+check(RL.g.LASTPOPUP.which == "WLG_RANKS" and "Remove the Raid rank" in RL.g.LASTPOPUP.a, "removing asks for confirmation")
+RL.g.StaticPopupDialogs["WLG_RANKS"].OnAccept(None, RL.g.LASTPOPUP.dlg.data); advance(3)
+check(role(RA) == "none" and not O.W.IsRaider("Dorran Emberfist"), "Raid rank no longer on the raid team")
+RA.slash("")
+check(RA.W.frame.notice.__shown and "Ask an officer for the Core rank" in RA.W.frame.notice.__text, "not-a-raider message names the raider rank")
+# someone who was offline gets the choice at login
+LT.online = True; LT.login(); refresh_rosters(); advance(10)
+check(role(LT) == "raider" and LT.W.IsOfficer("Rhea Leader") and LT.W.db.ranks.t == O.W.db.ranks.t, "late login got the rank choice")
+# Reset (test) keeps it
+CO.lua.execute("WLG.ResetLocal()")
+check(role(CO) == "raider", "test reset keeps the rank choice")
+O.W.Redraw(); hover_all(O, "officer options with ranks")
+errs = [x for x in sum((c.prints() for c in clients.values()), []) if "error" in x]
+check(not errs, "no errors printed (ranks): " + "; ".join(errs[:3]))
 
 print("\n%d failures" % len(fails))
 sys.exit(1 if fails else 0)

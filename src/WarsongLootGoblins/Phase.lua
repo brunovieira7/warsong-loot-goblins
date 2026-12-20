@@ -237,7 +237,7 @@ function W.StartPhase()
     local p = { pid = t .. ":" .. W.myName, t = t, by = W.myName, rev = 1, recs = {}, raids = {}, awards = {}, cid = W.contentId,
         bonus = W.db.bonusDefault or W.BONUS_DEFAULT, bonusT = t }
     for name, r in pairs(W.ODB().subs) do
-        p.recs[name] = { name = r.name, display = r.display, class = r.class, spec = r.spec, t = r.t, ms = r.ms, os = r.os, start = W.MAX_SCORE }
+        p.recs[name] = { name = r.name, display = r.display, class = r.class, spec = r.spec, t = r.t, ms = r.ms, os = r.os, start = W.StartOf(name) }
     end
     W.AdoptPhase(p, W.myName)
     W.OLog("|cff00ff00" .. W.myName .. " started the phase|r with " .. W.CountRecs(p) .. " raiders.")
@@ -310,7 +310,7 @@ function W.AddToPhase(name, start)
     local r = W.ODB().subs[name]
     if W.MyRole() ~= "officer" or not p or not r or p.recs[name] then return false end
     local rec = { name = r.name, display = r.display, class = r.class, spec = r.spec, t = r.t, ms = r.ms, os = r.os,
-        start = math.max(1, math.min(W.MAX_SCORE, start or W.MAX_SCORE)) }
+        start = math.max(1, math.min(W.MAX_SCORE, start or W.StartOf(name))) }
     W.ApplyPhaseAdd(rec, p.rev + 1, W.myName)
     W.Send("PADD", p.pid .. "^" .. p.rev .. "^" .. encodePRec(rec), "GUILD")
     return true
@@ -397,7 +397,7 @@ function W.CheckPhase(pid, rev, from)
 end
 
 ---------------------------------------------------------------------------
--- Raids: START RAID counts one raid for every raid team member (guild rank "Raid" or officer) in the officer's
+-- Raids: START RAID counts one raid for every raid team member (a raider rank or an officer rank, see W.RankRole) in the officer's
 -- group; guests and other ranks are left out. Each attended raid adds the bonus to every item on both lists.
 ---------------------------------------------------------------------------
 local RAID_WINDOW = 600     -- two starts within 10 minutes are the same raid

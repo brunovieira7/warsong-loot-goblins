@@ -87,9 +87,8 @@ for i = 1, 20 do
     b.text:SetText(tostring(v))
     b.value = v
     b:SetScript("OnClick", function(self)
-        W.startPoints = W.startPoints or {}
-        W.startPoints[startMenu.forName] = self.value
         startMenu:Hide()
+        W.SetStart(startMenu.forName, self.value)
         W.Redraw()
     end)
     startMenu.buttons[i] = b
@@ -136,7 +135,7 @@ local function subRow(i)
     r.btn:SetPoint("RIGHT", r.when, "LEFT", -10, 0)
     r.btn:SetScript("OnClick", function()
         if r.mode == "request" then W.Authorize(r.key)
-        elseif r.mode == "waiting" then W.AddToPhase(r.key, (W.startPoints or {})[r.key] or W.MAX_SCORE) end
+        elseif r.mode == "waiting" then W.AddToPhase(r.key, W.StartOf(r.key)) end
     end)
     r.dd = CreateFrame("Button", nil, r, "UIPanelButtonTemplate")
     r.dd:SetSize(110, 20)
@@ -148,7 +147,11 @@ local function subRow(i)
         startMenu:SetPoint("TOPLEFT", self, "BOTTOMLEFT", 0, -2)
         startMenu:Show()
     end)
-    r.dd:SetScript("OnEnter", function(self) U.textTooltip(self, "Starting points", "What " .. r.display .. "'s first choice is worth. 50 = same as everyone who sent lists before the phase.") end)
+    r.dd:SetScript("OnEnter", function(self)
+        U.textTooltip(self, "Starts with", "What " .. r.display .. "'s first choice is worth (each next place is 1 less). " ..
+            "50 = the same as everyone else; lower it for late joiners. Shared with the other officers" ..
+            (r.mode == "sub" and "; used when the phase starts." or "."))
+    end)
     r.dd:SetScript("OnLeave", U.hideTooltip)
     subs.rows[i] = r
     return r
@@ -183,11 +186,14 @@ local function drawSubs()
         r.when:SetText(when and fmtTime(when) or "")
         r.del:SetShown(mode == "sub" or mode == "phase")
         r.btn:SetShown(mode == "request" or mode == "waiting")
-        r.dd:SetShown(mode == "waiting")
+        r.dd:SetShown(mode == "waiting" or mode == "sub")
+        r.dd:ClearAllPoints()
+        if mode == "sub" then r.dd:SetPoint("RIGHT", r.when, "LEFT", -10, 0) else r.dd:SetPoint("RIGHT", r.btn, "LEFT", -6, 0) end
         if mode == "request" then r.btn:SetText("Let in")
-        elseif mode == "waiting" then
-            r.btn:SetText("Add to phase")
-            r.dd:SetText("Start at: " .. ((W.startPoints or {})[key] or W.MAX_SCORE))
+        elseif mode == "waiting" then r.btn:SetText("Add to phase") end
+        if mode == "waiting" or mode == "sub" then
+            local v = W.StartOf(key)
+            r.dd:SetText("Starts with: " .. (v < W.MAX_SCORE and ("|cffff8000" .. v .. "|r") or v))
         end
         r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, y); r:Show()
         y = y - (ROW_H + 2)
@@ -263,7 +269,7 @@ local function drawSubs()
         startBtn:SetText("Phase running"); startBtn:Disable()
     else
         subs.header:SetText(string.format("Submissions  |cff9d9d9d(%d)|r   |cff808080lists stay hidden until the phase starts|r", n))
-        subs.footer:SetText(string.format("%d of %d raid team members have sent their lists.", n, math.max(#team, n)))
+        subs.footer:SetText(string.format("%d of %d raid team members have sent their lists. Lower \"Starts with\" for late joiners.", n, math.max(#team, n)))
         startBtn:SetText("START PHASE")
         if W.CanStartPhase() then startBtn:Enable() else startBtn:Disable() end
     end
@@ -318,6 +324,49 @@ att.none = att.child:CreateFontString(nil, "OVERLAY", "GameFontDisable")
 att.none:SetPoint("TOPLEFT", 6, -6)
 att.none:SetText("No phase running: attendance starts with the phase.")
 
+-- attendance as CSV: one line per player, one column per raid (1 = attended)
+local function attendanceList(p)
+    local list, seen = {}, {}
+    for name, rec in pairs(p.recs) do seen[name] = { key = name, display = rec.display, class = rec.class } end
+    for _, raid in ipairs(p.raids or {}) do
+        for name in pairs(raid.who or {}) do
+            if not seen[name] then
+                local ro = W.roster[name]
+                seen[name] = { key = name, display = name, class = ro and ro.class }
+            end
+        end
+    end
+    for _, e in pairs(seen) do
+        e.raids = W.RaidsAttended(e.key)
+        e.last = nil
+        for _, raid in ipairs(p.raids or {}) do if raid.who and raid.who[e.key] then e.last = raid.t end end
+        list[#list + 1] = e
+    end
+    table.sort(list, function(a, b)
+        if a.raids ~= b.raids then return a.raids > b.raids end
+        return a.key < b.key
+    end)
+    return list
+end
+
+function W.AttendanceCSV()
+    local p = W.Phase()
+    if not p then return nil end
+    local raids = p.raids or {}
+    local head = { "Player", "Class", "Raids", "Of", "Bonus", "Last raid" }
+    for _, raid in ipairs(raids) do head[#head + 1] = date("%d/%m/%Y %H:%M", raid.t) end
+    local rows = { head }
+    for _, e in ipairs(attendanceList(p)) do
+        local row = { e.display, e.class or "", e.raids, #raids, W.FormatScore(e.raids * W.Bonus()),
+            e.last and date("%d/%m/%Y %H:%M", e.last) or "" }
+        for _, raid in ipairs(raids) do row[#row + 1] = (raid.who and raid.who[e.key]) and 1 or 0 end
+        rows[#rows + 1] = row
+    end
+    return "Attendance, " .. W.ContentName(p.cid) .. "  |cff9d9d9d(" .. (#rows - 1) .. " players, " .. #raids .. " raids)|r", W.CSV(rows)
+end
+att.export = U.exportButton(att, W.AttendanceCSV, "Every player's raids as CSV, one column per raid (1 = attended), to paste into a spreadsheet.")
+att.export:SetPoint("TOPRIGHT", -30, -5)
+
 local COLS = { name = 6, raids = 260, bonus = 340, last = 420 }
 local function attRow(i)
     local r = att.rows[i]
@@ -352,29 +401,8 @@ end
 
 local function drawAttendance()
     local p = W.Phase()
-    local list = {}
-    if p then
-        local seen = {}
-        for name, rec in pairs(p.recs) do seen[name] = { key = name, display = rec.display, class = rec.class } end
-        for _, raid in ipairs(p.raids or {}) do
-            for name in pairs(raid.who or {}) do
-                if not seen[name] then
-                    local ro = W.roster[name]
-                    seen[name] = { key = name, display = name, class = ro and ro.class }
-                end
-            end
-        end
-        for _, e in pairs(seen) do
-            e.raids = W.RaidsAttended(e.key)
-            e.last = nil
-            for _, raid in ipairs(p.raids or {}) do if raid.who and raid.who[e.key] then e.last = raid.t end end
-            list[#list + 1] = e
-        end
-        table.sort(list, function(a, b)
-            if a.raids ~= b.raids then return a.raids > b.raids end
-            return a.key < b.key
-        end)
-    end
+    local list = p and attendanceList(p) or {}
+    att.export:SetShown(p ~= nil)
     local y = -4
     if #list > 0 then
         local h = attRow(1)
@@ -475,6 +503,185 @@ if StaticPopupDialogs then
     }
 end
 
+-- Guild ranks: which ones are raid leaders (officer screens) and which are raiders ---------------------------
+opts.rankHead = opts:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+opts.rankHead:SetPoint("TOPLEFT", 16, -118)
+opts.rankHead:SetText("Guild ranks")
+opts.rankInfo = opts:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+opts.rankInfo:SetPoint("TOPLEFT", opts.rankHead, "BOTTOMLEFT", 0, -6)
+opts.rankInfo:SetWidth(FULL_W - 40)
+opts.rankInfo:SetJustifyH("LEFT")
+
+local RANK_ROWS = 10
+local RANK_TOP = -170
+opts.rankCols = {}
+opts.rankMenus = {}
+
+local function otherKind(kind) return kind == "officer" and "raider" or "officer" end
+
+-- ask, then apply a new pair of lists
+local function proposeRanks(off, raid, question)
+    local why = W.RanksProblem(off, raid)
+    if why then W.Print(why) return end
+    if StaticPopup_Show then
+        local dlg = StaticPopup_Show("WLG_RANKS", question)
+        if dlg then dlg.data = { off, raid } end
+    else
+        W.SetRanks(off, raid)
+    end
+end
+
+local function without(list, name)
+    local out = {}
+    for _, n in ipairs(list) do if n ~= name then out[#out + 1] = n end end
+    return out
+end
+
+local function rankColumn(kind, x, title, tip)
+    local col = { kind = kind, rows = {} }
+    col.title = CreateFrame("Button", nil, opts)
+    col.title:SetSize(260, 20)
+    col.title:SetPoint("TOPLEFT", x, RANK_TOP + 24)
+    col.title.text = col.title:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    col.title.text:SetPoint("LEFT", 0, 0)
+    col.title.text:SetText(title)
+    col.title:SetScript("OnEnter", function(self) U.textTooltip(self, title, tip) end)
+    col.title:SetScript("OnLeave", U.hideTooltip)
+    for i = 1, RANK_ROWS do
+        local r = CreateFrame("Frame", nil, opts)
+        r:SetSize(300, 20)
+        r:SetPoint("TOPLEFT", x, RANK_TOP - (i - 1) * 22)
+        r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        r.text:SetPoint("LEFT", 6, 0)
+        r.del = xButton(r)
+        r.del:SetPoint("LEFT", 200, 0)
+        r.del:SetScript("OnClick", function()
+            local off, raid = W.RankLists()
+            if kind == "officer" then off = without(off, r.rank) else raid = without(raid, r.rank) end
+            proposeRanks(off, raid, kind == "officer"
+                and ("Remove the " .. r.rank .. " rank from the raid leaders?\n\nThey lose the officer screens. They aren't raiders either unless you add the rank there.")
+                or ("Remove the " .. r.rank .. " rank from the raiders?\n\nThey can't send lists and don't count for START RAID. Lists already sent stay."))
+        end)
+        r.del:SetScript("OnEnter", function(self)
+            U.textTooltip(self, "Remove " .. (r.rank or ""), kind == "officer" and "Takes the officer screens away from this rank." or "This rank stops being on the raid team.")
+        end)
+        r.del:SetScript("OnLeave", U.hideTooltip)
+        r:Hide()
+        col.rows[i] = r
+    end
+    col.add = CreateFrame("Button", nil, opts, "UIPanelButtonTemplate")
+    col.add:SetSize(110, 22)
+    col.add:SetText("Add rank...")
+    col.add:SetScript("OnEnter", function(self)
+        U.textTooltip(self, "Add a rank", kind == "officer" and "Everyone with the rank gets the officer screens." or "Everyone with the rank joins the raid team: they send lists and count for START RAID.")
+    end)
+    col.add:SetScript("OnLeave", U.hideTooltip)
+    local menu = CreateFrame("Frame", nil, opts, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    menu:SetFrameStrata("DIALOG")
+    menu:SetPoint("TOPLEFT", col.add, "TOPRIGHT", 4, 0)
+    menu:SetWidth(230)
+    U.backdrop(menu, 0.98)
+    menu:EnableMouse(true)
+    menu:Hide()
+    menu.buttons = {}
+    for i = 1, RANK_ROWS do
+        local b = CreateFrame("Button", nil, menu)
+        b:SetSize(220, 18)
+        b:SetPoint("TOPLEFT", 5, -5 - (i - 1) * 18)
+        b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+        b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        b.text:SetPoint("LEFT", 6, 0)
+        b:SetScript("OnClick", function(self)
+            menu:Hide()
+            local off, raid = W.RankLists()
+            off, raid = without(off, self.rank), without(raid, self.rank)
+            if kind == "officer" then off[#off + 1] = self.rank else raid[#raid + 1] = self.rank end
+            proposeRanks(off, raid, kind == "officer"
+                and ("Make the " .. self.rank .. " rank raid leaders?\n\nEveryone with that rank gets the officer screens: they can start phases and raids, give loot and change these options.")
+                or ("Make the " .. self.rank .. " rank raiders?\n\nEveryone with that rank can send lists and counts for START RAID."))
+        end)
+        b:Hide()
+        menu.buttons[i] = b
+    end
+    col.menu = menu
+    opts.rankMenus[#opts.rankMenus + 1] = menu
+    col.add:SetScript("OnClick", function()
+        if menu:IsShown() then menu:Hide() return end
+        for _, m in ipairs(opts.rankMenus) do m:Hide() end
+        local off, raid = W.RankLists()
+        local here, there = {}, {}
+        for _, n in ipairs(kind == "officer" and off or raid) do here[n] = true end
+        for _, n in ipairs(kind == "officer" and raid or off) do there[n] = true end
+        local n = 0
+        for _, rk in ipairs(W.GuildRanks()) do
+            if rk.index ~= 0 and not here[rk.name] and n < RANK_ROWS then
+                n = n + 1
+                local b = menu.buttons[n]
+                b.rank = rk.name
+                b.text:SetText(rk.name .. (there[rk.name] and ("  |cff9d9d9d(now " .. (kind == "officer" and "raider" or "raid leader") .. ")|r") or ""))
+                b:Show()
+            end
+        end
+        for i = n + 1, RANK_ROWS do menu.buttons[i]:Hide() end
+        if n == 0 then W.Print("Every guild rank is already on this list.") return end
+        menu:SetHeight(n * 18 + 10)
+        menu:Show()
+    end)
+    opts.rankCols[kind] = col
+    return col
+end
+rankColumn("officer", 16, "Raid leaders  |cff9d9d9d(officer screens)|r",
+    "Guild ranks that work as officers here: they see Raiders, Officer log, Attendance and Options, start phases and raids, and give loot. The guild master always does.")
+rankColumn("raider", 420, "Raiders  |cff9d9d9d(raid team)|r",
+    "Guild ranks on the raid team: they send lists, can ask to join a running phase, and count for START RAID. Raid leaders are on the raid team too.")
+
+if StaticPopupDialogs then
+    StaticPopupDialogs["WLG_RANKS"] = {
+        text = "%s",
+        button1 = "Change", button2 = "Cancel",
+        OnAccept = function(self, data)
+            local ok, why = W.SetRanks(data[1], data[2])
+            if not ok and why then W.Print(why) end
+        end,
+        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+    }
+end
+
+local function drawRankColumn(col, names, fixed)
+    local _, myRank = GetGuildInfo("player")
+    local known = {}
+    for _, rk in ipairs(W.GuildRanks()) do known[rk.name] = true end
+    local i = 0
+    if fixed then
+        i = 1
+        local r = col.rows[1]
+        r.rank = false
+        r.text:SetText(fixed .. "  |cff9d9d9d(guild master, always)|r")
+        r.del:Hide()
+        r:Show()
+    end
+    for _, name in ipairs(names) do
+        if i < RANK_ROWS then
+            i = i + 1
+            local r = col.rows[i]
+            r.rank = name
+            local mine = name == myRank and col.kind == "officer" and not W.devOfficer
+            r.text:SetText((known[name] and name or ("|cff9d9d9d" .. name .. " (no such rank now)|r")) .. (mine and "  |cff9d9d9d(your rank)|r" or ""))
+            r.del:SetShown(not mine)
+            r:Show()
+        end
+    end
+    for j = i + 1, RANK_ROWS do col.rows[j]:Hide() end
+    if i == 0 then
+        local r = col.rows[1]
+        r.rank = false
+        r.text:SetText("|cff9d9d9d(none)|r"); r.del:Hide(); r:Show()
+        i = 1
+    end
+    col.add:ClearAllPoints()
+    col.add:SetPoint("TOPLEFT", col.rows[1], "TOPLEFT", 4, -i * 22 - 4)
+end
+
 local function drawOptions()
     local p = W.Phase()
     bonusBtn:SetText("+" .. W.FormatScore(W.Bonus()))
@@ -484,6 +691,12 @@ local function drawOptions()
     else
         opts.bonusInfo:SetText("No phase running: this is the bonus the next phase you start will use.")
     end
+    local off, raid = W.RankLists()
+    drawRankColumn(opts.rankCols.officer, off, W.GMRankName() or "Guild Master")
+    drawRankColumn(opts.rankCols.raider, raid)
+    local cfg = W.db.ranks
+    opts.rankInfo:SetText(cfg and string.format("Shared by the whole guild.  |cff9d9d9dSet %s by %s.|r", date("%d/%m %H:%M", cfg.t), cfg.by)
+        or "|cff9d9d9dDefaults: the guild's first two ranks lead, the rank \"Raid\" raids. Any change is shared with the whole guild.|r")
 end
 
 ---------------------------------------------------------------------------
@@ -506,7 +719,7 @@ function W.DrawOfficer(view)
     logv:SetShown(view == "log")
     att:SetShown(view == "att")
     opts:SetShown(view == "opts")
-    if view ~= "opts" then bonusMenu:Hide() end
+    if view ~= "opts" then bonusMenu:Hide(); for _, m in ipairs(opts.rankMenus) do m:Hide() end end
     if view == "subs" then drawSubs() elseif view == "log" then drawLog()
     elseif view == "att" then drawAttendance() elseif view == "opts" then drawOptions() end
 end

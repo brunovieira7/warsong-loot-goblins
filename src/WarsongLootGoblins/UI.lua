@@ -689,6 +689,86 @@ W.ui = { frame = f, content = content, panel = panel, rotate = W.rotate, leftHea
     FRAME_W = FRAME_W, FRAME_H = FRAME_H, PANEL_W = PANEL_W, ROW_H = ROW_H }
 
 ---------------------------------------------------------------------------
+-- CSV export: a window with the text selected, ready for Ctrl+C
+---------------------------------------------------------------------------
+local function csvField(v)
+    v = tostring(v == nil and "" or v)
+    if v:find('[,"\n]') then v = '"' .. v:gsub('"', '""') .. '"' end
+    return v
+end
+-- rows = { { field, ... }, ... } -> CSV text
+function W.CSV(rows)
+    local lines = {}
+    for i, row in ipairs(rows) do
+        local out = {}
+        for j, v in ipairs(row) do out[j] = csvField(v) end
+        lines[i] = table.concat(out, ",")
+    end
+    return table.concat(lines, "\n")
+end
+
+local ex = CreateFrame("Frame", "WarsongLootGoblinsExport", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+ex:SetSize(640, 440)
+ex:SetPoint("CENTER", 0, 20)
+ex:SetFrameStrata("DIALOG")
+ex:SetMovable(true)
+ex:EnableMouse(true)
+ex:SetClampedToScreen(true)
+ex:RegisterForDrag("LeftButton")
+ex:SetScript("OnDragStart", ex.StartMoving)
+ex:SetScript("OnDragStop", ex.StopMovingOrSizing)
+backdrop(ex, 0.97)
+ex:Hide()
+tinsert(UISpecialFrames, "WarsongLootGoblinsExport")
+ex.title = ex:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+ex.title:SetPoint("TOPLEFT", 14, -12)
+ex.hint = ex:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+ex.hint:SetPoint("BOTTOMLEFT", 14, 14)
+ex.hint:SetText("The text is selected: press |cffffff00Ctrl+C|r to copy, then paste it into a spreadsheet (Google Sheets, Excel).")
+local exClose = CreateFrame("Button", nil, ex, "UIPanelCloseButton")
+exClose:SetPoint("TOPRIGHT", -2, -2)
+local exSelect = CreateFrame("Button", nil, ex, "UIPanelButtonTemplate")
+exSelect:SetSize(90, 22)
+exSelect:SetPoint("BOTTOMRIGHT", -14, 10)
+exSelect:SetText("Select all")
+local exScroll = CreateFrame("ScrollFrame", "WarsongLootGoblinsExportScroll", ex, "UIPanelScrollFrameTemplate")
+exScroll:SetPoint("TOPLEFT", 14, -36)
+exScroll:SetPoint("BOTTOMRIGHT", -34, 40)
+local exBox = CreateFrame("EditBox", nil, exScroll)
+exBox:SetMultiLine(true)
+exBox:SetAutoFocus(false)
+exBox:SetMaxLetters(0)
+exBox:SetFontObject(ChatFontNormal or GameFontHighlightSmall)
+exBox:SetWidth(580)
+exBox:SetScript("OnEscapePressed", function() ex:Hide() end)
+-- read only: typing puts the export back
+exBox:SetScript("OnTextChanged", function(self, user) if user and ex.text then self:SetText(ex.text); self:HighlightText() end end)
+exScroll:SetScrollChild(exBox)
+ex.box = exBox
+exSelect:SetScript("OnClick", function() exBox:SetFocus(); exBox:HighlightText() end)
+f.export = ex
+
+function W.ShowExport(title, text)
+    ex.text = text
+    ex.title:SetText(title)
+    exBox:SetText(text)
+    ex:Show()
+    exBox:SetFocus()
+    exBox:HighlightText()
+end
+
+-- a small "Export CSV" button; fn() returns title, text
+function W.ui.exportButton(parent, fn, tip)
+    local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    b:SetSize(84, 22)
+    b:SetText("Export CSV")
+    b:SetScript("OnClick", function() local title, text = fn(); if title then W.ShowExport(title, text) end end)
+    b:SetScript("OnEnter", function(self) textTooltip(self, "Export CSV", tip) end)
+    b:SetScript("OnLeave", hideTooltip)
+    return b
+end
+
+---------------------------------------------------------------------------
 -- Draw
 ---------------------------------------------------------------------------
 local function fmtTime(t) return date("%d/%m %H:%M", t) end
@@ -762,8 +842,9 @@ local function redraw()
         return
     elseif role == "none" then
         content:Hide()
-        f.notice:SetText("You're not on the raid team yet.\n\n|cffccccccWarsong Loot Goblins is for the raid team: guild rank \"Raid\" or officers.\n" ..
-            "Ask an officer for the Raid rank, then open /wlg again." ..
+        local rr = W.RaiderRanksText()
+        f.notice:SetText("You're not on the raid team yet.\n\n|cffccccccWarsong Loot Goblins is for the raid team: guild rank \"" .. rr .. "\" or officers.\n" ..
+            "Ask an officer for the " .. rr .. " rank, then open /wlg again." ..
             (rankName and ("\nYour rank: " .. rankName) or "") .. "|r")
         f.notice:Show(); f.sub:SetText("")
         return
