@@ -4,7 +4,7 @@
 ## Author: Warsong Loot Goblins (built with Claude)
 ## Version: 0.4.1
 ## SavedVariables: WarsongLootGoblinsDB
-## IconTexture: Interface\Icons\INV_Misc_Bag_10_Green
+## IconTexture: Interface\AddOns\WarsongLootGoblins\icon
 
 Data.lua
 Core.lua
