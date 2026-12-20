@@ -7,7 +7,7 @@ next to the loot window with the right winner, ties go to /roll, awards are logg
 Full requirements, every decision the owner made, and the build log: `docs/SPEC.md` (read it before changing behaviour).
 Local, uncommitted setup (game paths, account, push details): `CLAUDE.local.md`, if present.
 
-## Status (v0.4.0, 20 Dec 2026)
+## Status (v0.4.1, 20 Dec 2026)
 
 - Built: lists + submissions + LOCKED state, officer sync, PHASE + rankings, late joiners, phase picker
   (Phase 1: Hyjal Summit, Phase 2: Ragefire Chasm for testing), START RAID attendance, master loot panel with ties/rolls,

@@ -2,7 +2,7 @@
 local ADDON = ...
 WLG = WLG or {}
 local W = WLG
-W.VERSION = "0.4.0"
+W.VERSION = "0.4.1"
 W.MAX_SCORE = 50
 
 -- this client exposes item info under C_Item; the old globals may be missing
