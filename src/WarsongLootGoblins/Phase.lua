@@ -23,7 +23,7 @@ end
 ---------------------------------------------------------------------------
 -- Wire format
 --   phase record: <submission record>~start
---   snapshot:     pid~t~by~rev ^ rec ^ rec ...
+--   snapshot:     pid~t~by~rev~cid~bonus~bonusT ^ P<rec> ^ R<raid> ^ A<award> ...
 ---------------------------------------------------------------------------
 local function encodePRec(r) return W.EncodeRec(r) .. "~" .. (r.start or W.MAX_SCORE) end
 local function decodePRec(s)
@@ -40,7 +40,9 @@ local function split(s, sep)
     return t
 end
 
--- raid: t~by~name,name,...      award: id~t~item~name~list~s10~by~manual(0/1)
+-- raid: t~by~name,name,...      award: id~t~item~name~list~base~raids~by~manual(0/1)
+-- Scores are kept apart: base = points from the list position, raids = raids attended when it was given. The total
+-- (base + raids x bonus per raid) is worked out when shown, so the officers can change the bonus at any time.
 local function encodeRaid(r)
     local names = {}
     for name in pairs(r.who) do names[#names + 1] = name end
@@ -55,17 +57,19 @@ local function decodeRaid(s)
     return { t = tonumber(t), by = by, who = who }
 end
 local function encodeAward(a)
-    return table.concat({ a.id, a.t, a.item, a.name, a.list, a.s10 or 0, a.by, a.manual and 1 or 0 }, "~")
+    return table.concat({ a.id, a.t, a.item, a.name, a.list, a.base or 0, a.raids or 0, a.by, a.manual and 1 or 0 }, "~")
 end
 local function decodeAward(s)
-    local id, t, item, name, list, s10, by, manual = s:match("^([^~]+)~(%d+)~(%d+)~([^~]+)~(%a+)~(%-?%d+)~([^~]+)~([01])$")
+    local id, t, item, name, list, base, raids, by, manual =
+        s:match("^([^~]+)~(%d+)~(%d+)~([^~]+)~(%a+)~(%-?%d+)~(%d+)~([^~]+)~([01])$")
     if not id then return nil end
-    return { id = id, t = tonumber(t), item = tonumber(item), name = name, list = list, s10 = tonumber(s10), by = by, manual = manual == "1" }
+    return { id = id, t = tonumber(t), item = tonumber(item), name = name, list = list, base = tonumber(base),
+        raids = tonumber(raids), by = by, manual = manual == "1" }
 end
 W.EncodeRaid, W.DecodeRaid, W.EncodeAward, W.DecodeAward = encodeRaid, decodeRaid, encodeAward, decodeAward
 
 function W.EncodeSnapshot(p)
-    local parts = { table.concat({ p.pid, p.t, p.by, p.rev, p.cid or W.contentId }, "~") }
+    local parts = { table.concat({ p.pid, p.t, p.by, p.rev, p.cid or W.contentId, p.bonus or W.BONUS_DEFAULT, p.bonusT or p.t }, "~") }
     local names = {}
     for name in pairs(p.recs) do names[#names + 1] = name end
     table.sort(names)
@@ -77,9 +81,10 @@ end
 
 function W.DecodeSnapshot(s)
     local parts = split(s, "^")
-    local pid, t, by, rev, cid = (parts[1] or ""):match("^([^~]+)~(%d+)~([^~]+)~(%d+)~(%w+)$")
+    local pid, t, by, rev, cid, bonus, bonusT = (parts[1] or ""):match("^([^~]+)~(%d+)~([^~]+)~(%d+)~(%w+)~(%d+)~(%d+)$")
     if not pid then return nil end
-    local p = { pid = pid, t = tonumber(t), by = by, rev = tonumber(rev), cid = cid, recs = {}, raids = {}, awards = {} }
+    local p = { pid = pid, t = tonumber(t), by = by, rev = tonumber(rev), cid = cid, bonus = tonumber(bonus),
+        bonusT = tonumber(bonusT), recs = {}, raids = {}, awards = {} }
     for i = 2, #parts do
         local kind, body = parts[i]:sub(1, 1), parts[i]:sub(2)
         if kind == "P" then
@@ -112,6 +117,7 @@ function W.AdoptPhase(p, from)
         end
     end
     p.raids, p.awards = p.raids or {}, p.awards or {}
+    p.bonus = p.bonus or W.BONUS_DEFAULT
     if p.cid and p.cid ~= W.contentId and W.contentById[p.cid] then
         W.db.content = p.cid
         W.db.contentT = math.max(W.db.contentT or 0, p.t)
@@ -128,8 +134,25 @@ function W.AdoptPhase(p, from)
 end
 
 ---------------------------------------------------------------------------
--- Scores (kept in tenths so 0.1 steps add up exactly)
+-- Scores: totals are kept in hundredths so 0.1 or 0.01 steps add up exactly.
+--   base  = starting points - (list position - 1)        (whole points)
+--   bonus = what one attended raid adds, in hundredths    (phase setting, 10 = 0.1)
+--   total = base * 100 + raids attended * bonus
 ---------------------------------------------------------------------------
+W.BONUS_DEFAULT = 10
+W.BONUS_CHOICES = { 1, 2, 5, 10, 20, 25, 50, 100 }
+
+function W.Bonus()
+    local p = W.Phase()
+    return (p and p.bonus) or W.db.bonusDefault or W.BONUS_DEFAULT
+end
+function W.Total(base, raids) return (base or 0) * 100 + (raids or 0) * W.Bonus() end
+function W.ListScore(rec, pos) return (rec.start or W.MAX_SCORE) - (pos - 1) end
+-- an award's score with today's bonus (nobody's list: 0)
+function W.AwardScore(a)
+    if a.list == "free" then return 0 end
+    return W.Total(a.base, a.raids)
+end
 function W.RaidsAttended(name)
     local p = W.Phase()
     if not p or not p.raids then return 0 end
@@ -138,13 +161,11 @@ function W.RaidsAttended(name)
     return n
 end
 
-function W.Score10(rec, pos)
-    return ((rec.start or W.MAX_SCORE) - (pos - 1)) * 10 + W.RaidsAttended(rec.name)
-end
-
-function W.FormatScore(s10)
-    if s10 % 10 == 0 then return tostring(math.floor(s10 / 10)) end
-    return string.format("%.1f", s10 / 10)
+-- a total in hundredths -> "50", "50.1", "50.25"
+function W.FormatScore(sc)
+    if sc % 100 == 0 then return tostring(math.floor(sc / 100)) end
+    if sc % 10 == 0 then return string.format("%.1f", sc / 100) end
+    return string.format("%.2f", sc / 100)
 end
 
 local cache = {}
@@ -161,7 +182,7 @@ function W.RebuildWon()
     end
 end
 
--- item id -> list of { name, display, class, s10 } best first (equal scores: by name)
+-- item id -> list of { name, display, class, base, raids, sc } best first (equal scores: by name)
 function W.Rankings(listKey)
     if cache[listKey] then return cache[listKey] end
     local out = {}
@@ -172,24 +193,26 @@ function W.Rankings(listKey)
             for pos, id in ipairs(l) do
                 if not (p.won and p.won[id] and p.won[id][rec.name]) then
                     out[id] = out[id] or {}
-                    table.insert(out[id], { name = rec.name, display = rec.display, class = rec.class, s10 = W.Score10(rec, pos) })
+                    local base, raids = W.ListScore(rec, pos), W.RaidsAttended(rec.name)
+                    table.insert(out[id], { name = rec.name, display = rec.display, class = rec.class, base = base,
+                        raids = raids, sc = W.Total(base, raids) })
                 end
             end
         end
         for _, l in pairs(out) do
-            table.sort(l, function(a, b) if a.s10 ~= b.s10 then return a.s10 > b.s10 end return a.name < b.name end)
+            table.sort(l, function(a, b) if a.sc ~= b.sc then return a.sc > b.sc end return a.name < b.name end)
         end
     end
     cache[listKey] = out
     return out
 end
 
--- groups of equal score: { { s10, { entries } }, ... }
+-- groups of equal score: { { sc, who = { entries } }, ... }
 function W.RankGroups(list)
     local groups = {}
     for _, e in ipairs(list or {}) do
         local g = groups[#groups]
-        if not g or g.s10 ~= e.s10 then g = { s10 = e.s10, who = {} }; groups[#groups + 1] = g end
+        if not g or g.sc ~= e.sc then g = { sc = e.sc, who = {} }; groups[#groups + 1] = g end
         g.who[#g.who + 1] = e
     end
     return groups
@@ -211,7 +234,8 @@ function W.StartPhase()
     local ok = W.CanStartPhase()
     if not ok then return false end
     local t = now()
-    local p = { pid = t .. ":" .. W.myName, t = t, by = W.myName, rev = 1, recs = {}, raids = {}, awards = {}, cid = W.contentId }
+    local p = { pid = t .. ":" .. W.myName, t = t, by = W.myName, rev = 1, recs = {}, raids = {}, awards = {}, cid = W.contentId,
+        bonus = W.db.bonusDefault or W.BONUS_DEFAULT, bonusT = t }
     for name, r in pairs(W.ODB().subs) do
         p.recs[name] = { name = r.name, display = r.display, class = r.class, spec = r.spec, t = r.t, ms = r.ms, os = r.os, start = W.MAX_SCORE }
     end
@@ -373,21 +397,34 @@ function W.CheckPhase(pid, rev, from)
 end
 
 ---------------------------------------------------------------------------
--- Raids: START RAID gives everyone in the officer's group +0.1 on every item
+-- Raids: START RAID counts one raid for every raid team member (guild rank "Raid" or officer) in the officer's
+-- group; guests and other ranks are left out. Each attended raid adds the bonus to every item on both lists.
 ---------------------------------------------------------------------------
 local RAID_WINDOW = 600     -- two starts within 10 minutes are the same raid
+
+-- raid team members in my group: name -> true, and how many others were left out
+function W.RaidTeamInGroup()
+    local g = W.GroupNames()
+    if not g then return nil, 0 end
+    local team, others = {}, 0
+    for name in pairs(g) do
+        if W.IsRaider(name) then team[name] = true else others = others + 1 end
+    end
+    return team, others
+end
 
 function W.CanStartRaid()
     if W.MyRole() ~= "officer" then return false, "Only officers can start a raid." end
     if not W.PhaseActive() then return false, "Start the phase first." end
-    local g = W.GroupNames()
-    if not g then return false, "Get your group together first: everyone in your group when you click gets the bonus." end
+    local team = W.RaidTeamInGroup()
+    if not team then return false, "Get your group together first: raid team members in your group when you click get the raid." end
     local p = W.Phase()
     for _, r in ipairs(p.raids) do
         if math.abs(now() - r.t) < RAID_WINDOW then return false, "A raid was started " .. date("%H:%M", r.t) .. ": that's this raid." end
     end
     local n = 0
-    for _ in pairs(g) do n = n + 1 end
+    for _ in pairs(team) do n = n + 1 end
+    if n == 0 then return false, "Nobody in your group is on the raid team (guild rank \"Raid\" or officer)." end
     return true, n
 end
 
@@ -413,11 +450,12 @@ function W.ApplyRaid(r, rev, from)
     table.sort(p.raids, function(a, b) return a.t < b.t end)
     p.rev = math.max(p.rev, rev or 0)
     W.InvalidateRankings()
-    if r.who[W.myName] then W.Print("Raid started by " .. r.by .. ": +0.1 on all your items.") end
+    local plus = W.FormatScore(W.Bonus())
+    if r.who[W.myName] then W.Print("Raid started by " .. r.by .. ": +" .. plus .. " on all your items.") end
     if W.MyRole() == "officer" then
         local n = 0
         for _ in pairs(r.who) do n = n + 1 end
-        W.OLog(string.format("%s started a raid (%d players get +0.1).", r.by, n))
+        W.OLog(string.format("%s started a raid (%d raid team members get +%s).", r.by, n, plus))
     end
     redraw()
     return true
@@ -427,7 +465,7 @@ function W.StartRaid()
     local ok = W.CanStartRaid()
     if not ok then return false end
     local p = W.Phase()
-    local r = { t = now(), by = W.myName, who = W.GroupNames() }
+    local r = { t = now(), by = W.myName, who = (W.RaidTeamInGroup()) }
     W.ApplyRaid(r, p.rev + 1, W.myName)
     W.Send("RAID", p.pid .. "^" .. p.rev .. "^" .. encodeRaid(r), "GUILD")
     return true
@@ -451,10 +489,10 @@ local awardCounter = 0
 function W.ClaimOf(name, item)
     for _, key in ipairs({ "ms", "os" }) do
         for _, e in ipairs(W.Rankings(key)[item] or {}) do
-            if e.name == name then return key, e.s10 end
+            if e.name == name then return key, e.sc, e.base, e.raids end
         end
     end
-    return "free", 0
+    return "free", 0, 0, 0
 end
 
 function W.ApplyAward(a, rev, from)
@@ -471,7 +509,7 @@ function W.ApplyAward(a, rev, from)
     if a.name == W.myName then W.Print("You got " .. (it and it.name or ("item " .. a.item)) .. ".") end
     if W.MyRole() == "officer" then
         W.OLog(string.format("%s %s %s to %s (%s).", a.by, a.manual and "logged" or "gave",
-            it and it.name or a.item, disp, a.list == "free" and "nobody listed it" or (a.list:upper() .. " " .. W.FormatScore(a.s10))))
+            it and it.name or a.item, disp, a.list == "free" and "nobody listed it" or (a.list:upper() .. " " .. W.FormatScore(W.AwardScore(a)))))
     end
     redraw()
     return true
@@ -482,9 +520,9 @@ function W.RecordAward(item, name, manual)
     local p = W.Phase()
     if not p then return nil end
     awardCounter = awardCounter + 1
-    local list, s10 = W.ClaimOf(name, item)
+    local list, _, base, raids = W.ClaimOf(name, item)
     local a = { id = now() .. "." .. awardCounter .. "." .. (W.myName:gsub("%s", "")), t = now(), item = item, name = name,
-        list = list, s10 = s10, by = W.myName, manual = manual and true or false }
+        list = list, base = base, raids = raids, by = W.myName, manual = manual and true or false }
     W.ApplyAward(a, p.rev + 1, W.myName)
     W.Send("AWARD", p.pid .. "^" .. p.rev .. "^" .. encodeAward(a), "GUILD")
     return a
@@ -540,6 +578,49 @@ H.UNDO = function(data, from)
     local pid, rev, id = data:match("^([^%^]+)%^(%d+)%^(.+)$")
     local p = W.Phase()
     if pid and p and p.pid == pid then W.ApplyUndo(id, tonumber(rev), from) end
+end
+
+---------------------------------------------------------------------------
+-- Bonus per raid (officer option). During a phase it is shared: PSET pid^rev^bonus~t, newest t wins (ties: higher
+-- value). With no phase it is this officer's default for the next phase they start.
+---------------------------------------------------------------------------
+local function validBonus(v)
+    for _, c in ipairs(W.BONUS_CHOICES) do if c == v then return true end end
+    return false
+end
+
+function W.ApplyBonus(v, t, rev, from)
+    local p = W.Phase()
+    if not p or not validBonus(v) then return false end
+    local pt = p.bonusT or 0
+    if t < pt or (t == pt and v <= (p.bonus or 0)) then return false end
+    local old = p.bonus or W.BONUS_DEFAULT
+    p.bonus, p.bonusT, p.bonusBy = v, t, from
+    p.rev = math.max(p.rev, rev or 0)
+    W.InvalidateRankings()
+    if W.MyRole() == "officer" then
+        W.OLog(string.format("%s set the bonus per raid to %s (was %s).", from, W.FormatScore(v), W.FormatScore(old)))
+    end
+    redraw()
+    return true
+end
+
+function W.SetBonus(v)
+    if W.MyRole() ~= "officer" or not validBonus(v) then return false end
+    W.db.bonusDefault = v
+    local p = W.Phase()
+    if not p then redraw() return true end
+    if W.ApplyBonus(v, math.max(now(), (p.bonusT or 0) + 1), p.rev + 1, W.myName) then
+        W.Send("PSET", p.pid .. "^" .. p.rev .. "^" .. v .. "~" .. p.bonusT, "GUILD")
+    end
+    return true
+end
+
+H.PSET = function(data, from)
+    if not W.IsOfficer(from) then return end
+    local pid, rev, v, t = data:match("^([^%^]+)%^(%d+)%^(%d+)~(%d+)$")
+    local p = W.Phase()
+    if pid and p and p.pid == pid then W.ApplyBonus(tonumber(v), tonumber(t), tonumber(rev), from) end
 end
 
 ---------------------------------------------------------------------------

@@ -89,7 +89,7 @@ function W.DrawLootLog(show)
         r.icon:SetTexture(icon)
         r.item:SetText("|c" .. hex .. name .. "|r")
         r.who:SetText("|c" .. U.classHex(rec and rec.class or (W.roster[a.name] and W.roster[a.name].class)) .. r.disp .. "|r")
-        local how = a.list == "free" and "|cff9d9d9dnot on their lists|r" or ("|cffffd100" .. a.list:upper() .. " " .. W.FormatScore(a.s10) .. "|r")
+        local how = a.list == "free" and "|cff9d9d9dnot on their lists|r" or ("|cffffd100" .. a.list:upper() .. " " .. W.FormatScore(W.AwardScore(a)) .. "|r")
         r.how:SetText(how .. "  |cff9d9d9d" .. (a.manual and "logged by " or "by ") .. a.by .. "|r")
         r.undo:SetShown(officer)
         r:ClearAllPoints()
@@ -103,6 +103,6 @@ function W.DrawLootLog(show)
     local raids = p.raids or {}
     local mine = W.RaidsAttended(W.myName)
     lv.footer:SetText(string.format("Raids this phase: %d%s.  You attended %d (+%s on all your items).",
-        #raids, #raids > 0 and (", last " .. date("%d/%m %H:%M", raids[#raids].t)) or "", mine, W.FormatScore(mine)) ..
+        #raids, #raids > 0 and (", last " .. date("%d/%m %H:%M", raids[#raids].t)) or "", mine, W.FormatScore(mine * W.Bonus())) ..
         (officer and "\n|cff9d9d9dTo log a trade or a fix: click the item in the Phase tab and pick the player.|r" or ""))
 end

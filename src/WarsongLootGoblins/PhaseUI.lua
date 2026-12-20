@@ -72,19 +72,20 @@ raidBtn:SetText("START RAID")
 if raidBtn.SetMotionScriptsWhileDisabled then raidBtn:SetMotionScriptsWhileDisabled(true) end
 raidBtn:SetScript("OnEnter", function(self)
     local ok, why = W.CanStartRaid()
-    U.textTooltip(self, "START RAID", ok and ("Logs tonight's raid. The " .. why .. " players in your group right now get +0.1 on every item, for the rest of the phase. Late arrivals don't.") or why)
+    U.textTooltip(self, "START RAID", ok and ("Logs tonight's raid. The " .. why .. " raid team members in your group right now get +" ..
+        W.FormatScore(W.Bonus()) .. " on every item, for the rest of the phase. Late arrivals don't. Guests and guild members without the Raid rank don't count.") or why)
 end)
 raidBtn:SetScript("OnLeave", U.hideTooltip)
 raidBtn:SetScript("OnClick", function()
     local ok, n = W.CanStartRaid()
     if not ok then return end
-    if StaticPopup_Show then StaticPopup_Show("WLG_RAID", tostring(n)) else W.StartRaid() end
+    if StaticPopup_Show then StaticPopup_Show("WLG_RAID", tostring(n), W.FormatScore(W.Bonus())) else W.StartRaid() end
 end)
 raidBtn:Hide()
 pv.raidBtn = raidBtn
 if StaticPopupDialogs then
     StaticPopupDialogs["WLG_RAID"] = {
-        text = "Start the raid now?\n\nThe %s players in your group get +0.1 on all their items.",
+        text = "Start the raid now?\n\nThe %s raid team members in your group get +%s on all their items (guests and other ranks don't count).",
         button1 = "START RAID", button2 = "Cancel",
         OnAccept = function() W.StartRaid() end,
         timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
@@ -118,13 +119,13 @@ local function openGive(anchor, item)
     local p = W.Phase()
     local list = {}
     for name, rec in pairs(p.recs) do
-        local key, s10 = W.ClaimOf(name, item)
-        list[#list + 1] = { name = name, rec = rec, key = key, s10 = s10 }
+        local key, sc = W.ClaimOf(name, item)
+        list[#list + 1] = { name = name, rec = rec, key = key, sc = sc }
     end
     local order = { ms = 1, os = 2, free = 3 }
     table.sort(list, function(a, b)
         if order[a.key] ~= order[b.key] then return order[a.key] < order[b.key] end
-        if a.s10 ~= b.s10 then return a.s10 > b.s10 end
+        if a.sc ~= b.sc then return a.sc > b.sc end
         return a.name < b.name
     end)
     for i, e in ipairs(list) do
@@ -150,7 +151,7 @@ local function openGive(anchor, item)
         b:SetPoint("TOPLEFT", 5 + col * 212, -22 - rowi * 18)
         b.item, b.name, b.display = item, e.name, e.rec.display
         b.text:SetText("|c" .. U.classHex(e.rec.class) .. e.rec.display .. "|r" ..
-            (e.key ~= "free" and ("  |cff9d9d9d" .. e.key:upper() .. " " .. W.FormatScore(e.s10) .. "|r") or ""))
+            (e.key ~= "free" and ("  |cff9d9d9d" .. e.key:upper() .. " " .. W.FormatScore(e.sc) .. "|r") or ""))
         b:Show()
     end
     for i = #list + 1, #giveMenu.buttons do giveMenu.buttons[i]:Hide() end
@@ -187,7 +188,7 @@ local function rankLine(list, inGroup)
             names[#names + 1] = "|c" .. nameColor(e, inGroup) .. e.display .. "|r"
         end
         if #names > 0 then
-            parts[#parts + 1] = "|cffffd100" .. W.FormatScore(g.s10) .. "|r " .. table.concat(names, ", ")
+            parts[#parts + 1] = "|cffffd100" .. W.FormatScore(g.sc) .. "|r " .. table.concat(names, ", ")
             used = used + 6
         end
         if shown < total and #names < #g.who then break end
@@ -210,7 +211,7 @@ local function rowTooltip(self)
         for i, g in ipairs(W.RankGroups(list)) do
             local names = {}
             for _, e in ipairs(g.who) do names[#names + 1] = "|c" .. nameColor(e, ig) .. e.display .. "|r" end
-            GameTooltip:AddDoubleLine(table.concat(names, ", "), W.FormatScore(g.s10), 1, 1, 1, 1, 0.82, 0)
+            GameTooltip:AddDoubleLine(table.concat(names, ", "), W.FormatScore(g.sc), 1, 1, 1, 1, 0.82, 0)
             if i >= 25 then break end
         end
     end
@@ -351,7 +352,7 @@ function W.DrawPhase(show)
     pv.child:SetHeight(math.max(10, -y))
     pv.header:SetText(string.format("%s  |cff9d9d9d(%d raiders)|r", W.ContentName(p.cid), W.CountRecs(p)))
     local raids = #(p.raids or {})
-    pv.footer:SetText("Score: 50 for a first choice, 1 less per place, +0.1 per raid attended. Main spec before off spec." ..
+    pv.footer:SetText("Score: 50 for a first choice, 1 less per place, +" .. W.FormatScore(W.Bonus()) .. " per raid attended. Main spec before off spec." ..
         (inGroup and "  |cff6f6f6fGrey = not in your group.|r" or "") ..
         "\n|cff9d9d9dStarted " .. date("%d/%m %H:%M", p.t) .. " by " .. p.by .. ".  Raids: " .. raids ..
         (officer and ".  Click an item to log it as given to someone." or ".") .. "|r")

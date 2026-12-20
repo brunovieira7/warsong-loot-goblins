@@ -529,14 +529,17 @@ lock:Hide()
 f.lock = lock
 
 ---------------------------------------------------------------------------
--- Tabs (title row, right side): My lists / Phase loot (once the phase runs) / Submissions / Officer log (officers)
+-- Tabs (title row, right side): My lists / Phase / Loot log (once the phase runs) / Raiders / Officer log /
+-- Attendance / Options (officers)
 ---------------------------------------------------------------------------
 W.view = "mine"
-local TABS = { { "mine", "My lists" }, { "phase", "Phase" }, { "loot", "Loot log" }, { "subs", "Raiders" }, { "log", "Officer log" } }
+local TABS = { { "mine", "My lists", 64 }, { "phase", "Phase", 52 }, { "loot", "Loot log", 64 }, { "subs", "Raiders", 86 },
+    { "log", "Officer log", 80 }, { "att", "Attendance", 80 }, { "opts", "Options", 62 } }
+local OFFICER_VIEWS = { subs = true, log = true, att = true, opts = true }
 f.tabs, f.tabOrder = {}, {}
 for _, t in ipairs(TABS) do
     local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-    b:SetSize(92, 22)
+    b:SetSize(t[3], 22)
     b:SetText(t[2])
     b.key = t[1]
     b:SetScript("OnClick", function(self) W.view = self.key; specMenu:Hide(); W.Redraw() end)
@@ -551,7 +554,7 @@ local function layoutTabs(visible)
         if visible[b.key] then
             b:ClearAllPoints()
             b:SetPoint("TOPRIGHT", f, "TOPRIGHT", x, -9)
-            x = x - 96
+            x = x - b:GetWidth() - 2
             b:Show()
             if b.key == W.view then b:LockHighlight() else b:UnlockHighlight() end
         else
@@ -759,7 +762,8 @@ local function redraw()
         return
     elseif role == "none" then
         content:Hide()
-        f.notice:SetText("You're not a raider.\n\n|cffccccccWarsong Loot Goblins is for the raid team: guild rank \"Raid\" or officers." ..
+        f.notice:SetText("You're not on the raid team yet.\n\n|cffccccccWarsong Loot Goblins is for the raid team: guild rank \"Raid\" or officers.\n" ..
+            "Ask an officer for the Raid rank, then open /wlg again." ..
             (rankName and ("\nYour rank: " .. rankName) or "") .. "|r")
         f.notice:Show(); f.sub:SetText("")
         return
@@ -767,12 +771,12 @@ local function redraw()
     f.notice:Hide(); content:Show()
     local officer = role == "officer"
     local phase = W.PhaseActive()
-    if (W.view == "subs" or W.view == "log") and not officer then W.view = "mine" end
+    if OFFICER_VIEWS[W.view] and not officer then W.view = "mine" end
     if (W.view == "phase" or W.view == "loot") and not phase then W.view = "mine" end
     f.sub:SetText((officer and "|cffff8000Officer|r" or "|cff00ccffRaider|r") .. (W.devOfficer and " |cffff4040(test view)|r" or ""))
     f.who:SetText("|c" .. classHex(W.class) .. W.CharKey() .. "|r  -  " .. (W.me.spec or ""))
     specBtn:SetText(W.me.spec or "")
-    layoutTabs({ mine = officer or phase, phase = phase, loot = phase, subs = officer, log = officer })
+    layoutTabs({ mine = officer or phase, phase = phase, loot = phase, subs = officer, log = officer, att = officer, opts = officer })
     W.DrawContentPicker(officer)
     if officer and W.OfficerTabCounts then W.OfficerTabCounts() end
     local mine = W.view == "mine"

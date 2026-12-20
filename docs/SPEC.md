@@ -80,3 +80,20 @@ thats the description of what we need to do. keep it. tell me if you have any qu
     left over from an earlier drop of the same item (other players, or finished 15+ min ago) no longer stands in.
   * Undo that arrives before its award is remembered (the award can't come back) and logged; awards, gives and undos
     are listed in the Officer log.
+- 2026-12-20 v0.4.1-0.4.2: GitHub releases for WowUp (tools/package.py + release workflow), goblin icon (icon.tga) and
+  the warsong-loot-goblins GitHub organization (WowUp shows the repo owner's picture).
+
+## Decisions round 3 (2026-12-20)
+- Always show the total score, but store the parts apart: list points (from position and starting points) and raids
+  attended. The bonus per raid (default 0.1) is an officer option (Options tab) and can be changed (e.g. 0.01, 0.2)
+  without recalculating anything.
+- Attendance tab for officers: players and number of raids.
+- START RAID counts only guild members with the Raid rank (and officers) in the officer's group; guests and other ranks
+  are ignored. Someone without the Raid rank who opens the addon is told to ask an officer for it.
+
+- 2026-12-20 v0.5.0 (PROTO 3): scores stored apart (rankings carry base/raids/sc; awards save base + raids;
+  totals in hundredths); phase bonus per raid (p.bonus, PSET, in the snapshot header; officer default when no phase);
+  Options tab (bonus drop-down, confirm popup when a phase runs); Attendance tab (raids x of y, bonus, last raid,
+  tooltip with each raid attended/missed); START RAID raid-team filter; not-a-raider message; v0.4 saved awards are
+  split on load (W.MigrateDB). Harness 202 checks.
+

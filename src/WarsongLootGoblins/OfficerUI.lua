@@ -1,4 +1,4 @@
--- Warsong Loot Goblins: officer tabs (Submissions, Officer log)
+-- Warsong Loot Goblins: officer tabs (Raiders, Officer log, Attendance, Options)
 local W = WLG
 local U = W.ui
 local f, content = U.frame, U.content
@@ -226,7 +226,7 @@ local function drawSubs()
             local extra = "  -  " .. (r.spec ~= "" and r.spec or "?")
             if r.start and r.start < W.MAX_SCORE then extra = extra .. "  |cffff8000(starts at " .. r.start .. ")|r" end
             local raids = W.RaidsAttended(r.name)
-            if raids > 0 then extra = extra .. "  |cff9d9d9d+" .. W.FormatScore(raids) .. "|r" end
+            if raids > 0 then extra = extra .. "  |cff9d9d9d+" .. W.FormatScore(raids * W.Bonus()) .. "|r" end
             add("phase", r.name, r.display, r.class, extra, r.t)
         end
     else
@@ -308,6 +308,185 @@ local function drawLog()
 end
 
 ---------------------------------------------------------------------------
+-- Attendance: raids attended per raid team member this phase (START RAID counts them)
+---------------------------------------------------------------------------
+local att = U.panel(14, FULL_W)
+att:Hide()
+f.attView = att
+att.rows = {}
+att.none = att.child:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+att.none:SetPoint("TOPLEFT", 6, -6)
+att.none:SetText("No phase running: attendance starts with the phase.")
+
+local COLS = { name = 6, raids = 260, bonus = 340, last = 420 }
+local function attRow(i)
+    local r = att.rows[i]
+    if r then return r end
+    r = CreateFrame("Button", nil, att.child)
+    r:SetSize(FULL_W - 50, ROW_H)
+    r:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    for key, x in pairs(COLS) do
+        local fs = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        fs:SetPoint("LEFT", x, 0)
+        fs:SetJustifyH("LEFT")
+        r[key] = fs
+    end
+    r:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(self.display or "", 1, 0.82, 0)
+        local p = W.Phase()
+        local any = false
+        for _, raid in ipairs(p and p.raids or {}) do
+            local here = raid.who and raid.who[self.key]
+            GameTooltip:AddDoubleLine(date("%d/%m %H:%M", raid.t) .. "  |cff9d9d9dby " .. raid.by .. "|r",
+                here and "attended" or "missed", 1, 1, 1, here and 0 or 0.6, here and 1 or 0.6, here and 0 or 0.6)
+            any = true
+        end
+        if not any then GameTooltip:AddLine("No raids yet.", 0.6, 0.6, 0.6) end
+        GameTooltip:Show()
+    end)
+    r:SetScript("OnLeave", U.hideTooltip)
+    att.rows[i] = r
+    return r
+end
+
+local function drawAttendance()
+    local p = W.Phase()
+    local list = {}
+    if p then
+        local seen = {}
+        for name, rec in pairs(p.recs) do seen[name] = { key = name, display = rec.display, class = rec.class } end
+        for _, raid in ipairs(p.raids or {}) do
+            for name in pairs(raid.who or {}) do
+                if not seen[name] then
+                    local ro = W.roster[name]
+                    seen[name] = { key = name, display = name, class = ro and ro.class }
+                end
+            end
+        end
+        for _, e in pairs(seen) do
+            e.raids = W.RaidsAttended(e.key)
+            e.last = nil
+            for _, raid in ipairs(p.raids or {}) do if raid.who and raid.who[e.key] then e.last = raid.t end end
+            list[#list + 1] = e
+        end
+        table.sort(list, function(a, b)
+            if a.raids ~= b.raids then return a.raids > b.raids end
+            return a.key < b.key
+        end)
+    end
+    local y = -4
+    if #list > 0 then
+        local h = attRow(1)
+        h.key, h.display = false, false
+        h.name:SetText("|cffffd100Player|r"); h.raids:SetText("|cffffd100Raids|r")
+        h.bonus:SetText("|cffffd100Bonus|r"); h.last:SetText("|cffffd100Last raid|r")
+        h:EnableMouse(false)
+        h:ClearAllPoints(); h:SetPoint("TOPLEFT", 0, y); h:Show()
+        y = y - ROW_H
+    end
+    local total = p and #(p.raids or {}) or 0
+    for i, e in ipairs(list) do
+        local r = attRow(i + 1)
+        r:EnableMouse(true)
+        r.key, r.display = e.key, e.display
+        r.name:SetText("|c" .. U.classHex(e.class) .. e.display .. "|r")
+        r.raids:SetText((e.raids > 0 and "|cff00ff00" or "|cff9d9d9d") .. e.raids .. "|r |cff9d9d9dof " .. total .. "|r")
+        r.bonus:SetText(e.raids > 0 and ("+" .. W.FormatScore(e.raids * W.Bonus())) or "|cff9d9d9d0|r")
+        r.last:SetText(e.last and date("%d/%m %H:%M", e.last) or "|cff9d9d9d-|r")
+        r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, y); r:Show()
+        y = y - ROW_H
+    end
+    local used = #list > 0 and #list + 1 or 0
+    for i = used + 1, #att.rows do att.rows[i]:Hide() end
+    att.none:SetShown(p == nil)
+    att.child:SetHeight(math.max(10, -y + 10))
+    att.header:SetText(p and string.format("Attendance  |cff9d9d9d%d raids this phase, +%s each.  Hover a player for the dates.|r",
+        total, W.FormatScore(W.Bonus())) or "Attendance")
+end
+
+---------------------------------------------------------------------------
+-- Options (officers)
+---------------------------------------------------------------------------
+local opts = CreateFrame("Frame", nil, content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+opts:SetPoint("TOPLEFT", 14, -30)
+opts:SetSize(FULL_W, U.FRAME_H - 36 - 30 - 44)
+U.backdrop(opts, 0.6)
+opts:Hide()
+f.optsView = opts
+opts.header = opts:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+opts.header:SetPoint("TOPLEFT", 10, -9)
+opts.header:SetText("Options  |cff808080officers only|r")
+opts.bonusLabel = opts:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+opts.bonusLabel:SetPoint("TOPLEFT", 16, -44)
+opts.bonusLabel:SetText("Bonus per raid attended:")
+local bonusBtn = CreateFrame("Button", nil, opts, "UIPanelButtonTemplate")
+bonusBtn:SetSize(90, 22)
+bonusBtn:SetPoint("LEFT", opts.bonusLabel, "RIGHT", 10, 0)
+opts.bonusBtn = bonusBtn
+opts.bonusInfo = opts:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+opts.bonusInfo:SetPoint("TOPLEFT", opts.bonusLabel, "BOTTOMLEFT", 0, -12)
+opts.bonusInfo:SetWidth(FULL_W - 40)
+opts.bonusInfo:SetJustifyH("LEFT")
+
+local bonusMenu = CreateFrame("Frame", nil, bonusBtn, BackdropTemplateMixin and "BackdropTemplate" or nil)
+bonusMenu:SetFrameStrata("DIALOG")
+bonusMenu:SetPoint("TOPLEFT", bonusBtn, "BOTTOMLEFT", 0, -2)
+bonusMenu:SetSize(100, #W.BONUS_CHOICES * 18 + 10)
+U.backdrop(bonusMenu, 0.98)
+bonusMenu:EnableMouse(true)
+bonusMenu:Hide()
+bonusMenu.buttons = {}
+opts.bonusMenu = bonusMenu
+for i, v in ipairs(W.BONUS_CHOICES) do
+    local b = CreateFrame("Button", nil, bonusMenu)
+    b:SetSize(90, 18)
+    b:SetPoint("TOPLEFT", 5, -5 - (i - 1) * 18)
+    b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    b.text:SetPoint("LEFT", 6, 0)
+    b.text:SetText("+" .. W.FormatScore(v))
+    b.value = v
+    b:SetScript("OnClick", function(self)
+        bonusMenu:Hide()
+        if self.value == W.Bonus() then return end
+        if W.PhaseActive() and StaticPopup_Show then
+            local dlg = StaticPopup_Show("WLG_BONUS", W.FormatScore(self.value), W.FormatScore(W.Bonus()))
+            if dlg then dlg.data = self.value end
+        else
+            W.SetBonus(self.value)
+        end
+    end)
+    bonusMenu.buttons[i] = b
+end
+bonusBtn:SetScript("OnClick", function() bonusMenu:SetShown(not bonusMenu:IsShown()) end)
+bonusBtn:SetScript("OnEnter", function(self)
+    U.textTooltip(self, "Bonus per raid attended", "What each raid a player attended (START RAID) adds to every item on both lists. " ..
+        "Scores keep the list points and the raids apart, so changing this recalculates every ranking and the loot log at once.")
+end)
+bonusBtn:SetScript("OnLeave", U.hideTooltip)
+
+if StaticPopupDialogs then
+    StaticPopupDialogs["WLG_BONUS"] = {
+        text = "Set the bonus per raid to +%s (now +%s)?\n\nEvery raider's rankings change for the whole guild.",
+        button1 = "Change", button2 = "Cancel",
+        OnAccept = function(self, data) W.SetBonus(data) end,
+        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+    }
+end
+
+local function drawOptions()
+    local p = W.Phase()
+    bonusBtn:SetText("+" .. W.FormatScore(W.Bonus()))
+    if p then
+        opts.bonusInfo:SetText(string.format("Shared by the whole guild for this phase.  |cff9d9d9dSet %s by %s.|r",
+            date("%d/%m %H:%M", p.bonusT or p.t), p.bonusBy or p.by))
+    else
+        opts.bonusInfo:SetText("No phase running: this is the bonus the next phase you start will use.")
+    end
+end
+
+---------------------------------------------------------------------------
 function W.OfficerTabCounts()
     local db = W.ODB()
     local n, waiting = 0, 0
@@ -325,5 +504,9 @@ function W.DrawOfficer(view)
     subs:SetShown(view == "subs"); startBtn:SetShown(view == "subs"); subs.footer:SetShown(view == "subs")
     if view ~= "subs" then startMenu:Hide() end
     logv:SetShown(view == "log")
-    if view == "subs" then drawSubs() elseif view == "log" then drawLog() end
+    att:SetShown(view == "att")
+    opts:SetShown(view == "opts")
+    if view ~= "opts" then bonusMenu:Hide() end
+    if view == "subs" then drawSubs() elseif view == "log" then drawLog()
+    elseif view == "att" then drawAttendance() elseif view == "opts" then drawOptions() end
 end

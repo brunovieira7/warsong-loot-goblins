@@ -2,7 +2,7 @@
 local ADDON = ...
 WLG = WLG or {}
 local W = WLG
-W.VERSION = "0.4.2"
+W.VERSION = "0.5.0"
 W.MAX_SCORE = 50
 
 -- this client exposes item info under C_Item; the old globals may be missing
@@ -147,6 +147,21 @@ end
 ---------------------------------------------------------------------------
 -- Saved data and the player's lists
 ---------------------------------------------------------------------------
+-- A phase saved before v0.5.0 kept one combined score per award (tenths: points * 10 + raids): split it into the list
+-- points and the raids attended, and give the phase the default bonus (0.1).
+function W.MigrateDB(db)
+    local p = db.phase
+    if not p then return end
+    p.bonus = p.bonus or W.BONUS_DEFAULT or 10
+    for _, a in ipairs(p.awards or {}) do
+        if a.s10 and a.base == nil then
+            a.raids = a.s10 % 10
+            a.base = (a.s10 - a.raids) / 10
+            a.s10 = nil
+        end
+    end
+end
+
 function W.InitDB()
     WarsongLootGoblinsDB = WarsongLootGoblinsDB or {}
     local db = WarsongLootGoblinsDB
@@ -154,6 +169,7 @@ function W.InitDB()
     db.collapsed = db.collapsed or {}   -- boss name -> true when its loot is folded away
     db.content = db.content or WLG_DATA.contents[1].id
     db.contentT = db.contentT or 0
+    W.MigrateDB(db)
     W.db = db
     local key = W.CharKey()
     local _, class = UnitClass("player")

@@ -128,9 +128,9 @@ function W.Allocate(item, copies, present)
     for _, g in ipairs(queue) do
         if left <= 0 then break end
         if #g.who <= left then
-            for _, e in ipairs(g.who) do out[#out + 1] = { kind = "win", who = e, list = g.list, s10 = g.s10 }; left = left - 1 end
+            for _, e in ipairs(g.who) do out[#out + 1] = { kind = "win", who = e, list = g.list, sc = g.sc }; left = left - 1 end
         else
-            for k = 1, left do out[#out + 1] = { kind = "tie", tie = g.who, list = g.list, s10 = g.s10, place = k, of = left } end
+            for k = 1, left do out[#out + 1] = { kind = "tie", tie = g.who, list = g.list, sc = g.sc, place = k, of = left } end
             left = 0
         end
     end
@@ -340,10 +340,10 @@ local function openGiveMenu(anchor, slot, item)
         b:ClearAllPoints()
         b:SetPoint("TOPLEFT", 5 + col * 202, -5 - rowi * 18)
         b.slot, b.item, b.name = slot, item, name
-        local key, s10 = W.ClaimOf(name, item)
+        local key, sc = W.ClaimOf(name, item)
         local rec = p and p.recs[name]
         b.text:SetText("|c" .. U.classHex(rec and rec.class or (W.roster[name] and W.roster[name].class)) .. name .. "|r" ..
-            (key ~= "free" and ("  |cff9d9d9d" .. key:upper() .. " " .. W.FormatScore(s10) .. "|r") or ""))
+            (key ~= "free" and ("  |cff9d9d9d" .. key:upper() .. " " .. W.FormatScore(sc) .. "|r") or ""))
         b:Show()
     end
     for i = #names + 1, #giveMenu.buttons do giveMenu.buttons[i]:Hide() end
@@ -413,7 +413,7 @@ function W.RedrawLoot()
         local name, _, hex, icon = U.itemInfo(it)
         r.icon:SetTexture(icon)
         r.name:SetText("|c" .. hex .. name .. "|r" .. (copies[s.item] > 1 and ("  |cff9d9d9d(" .. seenCopy[s.item] .. " of " .. copies[s.item] .. ")|r") or ""))
-        local listTxt = a.list and ("|cffffd100" .. a.list:upper() .. " " .. W.FormatScore(a.s10) .. "|r  ") or ""
+        local listTxt = a.list and ("|cffffd100" .. a.list:upper() .. " " .. W.FormatScore(a.sc) .. "|r  ") or ""
         if a.kind == "win" then
             r.line:SetText(listTxt .. nameOf(a.who))
             r.action, r.target = "award", a.who.name

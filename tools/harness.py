@@ -470,10 +470,10 @@ pr = R.W.Phase()
 check(pr is not None and R.W.CountRecs(pr) == 2 and pr.by == "Selwyn Marsh", "raider received the phase snapshot")
 ms = R.W.Rankings("ms")
 top = lst(ms[shared])
-check(len(top) == 2 and top[0].s10 == 500 and top[1].s10 == 500, "shared first choice: tie at 50")
-check(lst(ms[both[1]])[0].s10 == 490 and lst(ms[both[1]])[0].name == "Dorran Emberfist", "second choice worth 49")
+check(len(top) == 2 and top[0].sc == 5000 and top[1].sc == 5000, "shared first choice: tie at 50")
+check(lst(ms[both[1]])[0].sc == 4900 and lst(ms[both[1]])[0].name == "Dorran Emberfist", "second choice worth 49")
 os_ = lst(R.W.Rankings("os")[both[5]])
-check(len(os_) == 2 and all(e.s10 == 500 for e in os_), "off spec ranked separately from 50")
+check(len(os_) == 2 and all(e.sc == 5000 for e in os_), "off spec ranked separately from 50")
 check(any("phase has started" in p_ for p_ in R.prints()), "raider told the phase started")
 check(O1.W.ODB().olog[1].text.find("started the phase") is not None, "officer log: phase started")
 sb2 = O1.W.frame.startBtn; O1.W.Redraw()
@@ -499,9 +499,13 @@ check(all("Selwyn" in r.rank.__text for r in pv.rows.values() if r.__shown) and 
 pv.search.SetText(pv.search, "")
 # scores with attendance and late start
 R.lua.execute("WLG.Phase().raids = { { who = { ['Dorran Emberfist'] = true } } }; WLG.InvalidateRankings()")
-check(R.W.FormatScore(lst(R.W.Rankings("ms")[shared])[0].s10) == "50.1" and lst(R.W.Rankings("ms")[shared])[0].name == "Dorran Emberfist", "+0.1 per raid breaks the tie")
+top1 = lst(R.W.Rankings("ms")[shared])[0]
+check(R.W.FormatScore(top1.sc) == "50.1" and top1.name == "Dorran Emberfist" and top1.base == 50 and top1.raids == 1, "+0.1 per raid breaks the tie (kept apart: 50 + 1 raid)")
+R.lua.execute("WLG.Phase().bonus = 25; WLG.InvalidateRankings()")
+check(R.W.FormatScore(lst(R.W.Rankings("ms")[shared])[0].sc) == "50.25", "bonus 0.25 per raid: 50.25 without recalculating anything")
+R.lua.execute("WLG.Phase().bonus = 10; WLG.InvalidateRankings()")
 R.lua.execute("WLG.Phase().raids = nil; WLG.InvalidateRankings()")
-check(R.W.FormatScore(495) == "49.5" and R.W.FormatScore(450) == "45", "score formatting")
+check(R.W.FormatScore(4950) == "49.5" and R.W.FormatScore(4500) == "45" and R.W.FormatScore(5001) == "50.01", "score formatting")
 
 def hover_all(c, label):
     c.lua.execute("""
@@ -565,7 +569,7 @@ for c, nm in ((R, "raider"), (L, "late joiner"), (O1, "officer")):
     rec = c.W.Phase().recs["Late Comer"]
     check(rec is not None and rec.start == 45, f"{nm} has late joiner at 45")
 lc = [e for e in lst(R.W.Rankings("ms")[shared]) if e.name == "Late Comer"]
-check(len(lc) == 1 and lc[0].s10 == 450, "late joiner's first choice worth 45")
+check(len(lc) == 1 and lc[0].sc == 4500, "late joiner's first choice worth 45")
 check(L.W.frame.goPhase is not None and any("in the phase now" in p_ for p_ in L.prints()), "late joiner told they're in")
 check(L.W.Phase().rev == O1.W.Phase().rev == R.W.Phase().rev, "same phase revision everywhere")
 
@@ -603,7 +607,7 @@ S.slash("sim phase"); advance(1)
 p_ = S.W.Phase()
 check(p_ is not None and S.W.CountRecs(p_) == 9 and p_.recs["Dorran Emberfist"] is not None, "sim phase: 8 fakes + me")
 tie = lst(S.W.Rankings("ms")[both[0]])
-check(len([e for e in tie if e.s10 == 500]) >= 3, "sim phase has a tie on my first choice")
+check(len([e for e in tie if e.sc == 5000]) >= 3, "sim phase has a tie on my first choice")
 S.slash(""); S.W.view = "phase"; S.W.Redraw()
 check(S.W.frame.phaseView.__shown and any(r.__shown for r in S.W.frame.phaseView.rows.values()), "sim phase visible in tab")
 S.slash("sim reset"); S.slash("dev resetphase")
@@ -632,7 +636,8 @@ B  = clients["B"]  = Client("Lia", "Brook", "PRIEST", "Raid", 3)
 C  = clients["C"]  = Client("Ray", "Der", "WARRIOR", "Raid", 3)
 D  = clients["D"]  = Client("Away", "Guy", "ROGUE", "Raid", 3)
 E  = clients["E"]  = Client("Late", "Officer", "MAGE", "Officer", 1, online=False)
-for c in (O, A, B, C, D): c.login()
+P  = clients["P"]  = Client("Pat", "Gruff", "HUNTER", "Member", 4)       # guild member without the Raid rank
+for c in (O, A, B, C, D, P): c.login()
 refresh_rosters(); advance(8)
 A.W.Add("ms", 278213)      # a Hyjal item, kept for later
 check(A.W.contentId == "hyjal" and A.W.ContentName() == "Phase 1: Hyjal Summit", "starts on Phase 1: Hyjal Summit")
@@ -666,13 +671,13 @@ ok, why = O.W.CanSetContent()
 check(not ok and "phase is running" in why, "can't switch phase while it runs")
 # group: O (master looter), A, B, C in a party; D is online but not in the group
 grp = object()
-members = ["Selwyn Marsh", "Dorran Emberfist", "Lia Brook", "Ray Der"]
+members = ["Selwyn Marsh", "Dorran Emberfist", "Lia Brook", "Ray Der", "Pat Gruff", "Guest Stranger"]   # last two: not raid team
 for c in (O, A, B, C):
     c.group = grp
     c.lua.execute("GROUPMEMBERS = {" + ",".join('"%s"' % m for m in members) + "}; MLNAME = 'Selwyn Marsh'")
 check(O.W.IsMasterLooter() and not A.W.IsMasterLooter(), "master looter detected via C_PartyInfo.GetLootMethod")
 ok, n = O.W.CanStartRaid()
-check(ok and n == 4, "officer can start raid with 4 in group")
+check(ok and n == 4, "START RAID counts the 4 raid team members, not the Member rank or the guest: %s" % n)
 O.W.view = "phase"; O.W.Redraw()
 rb = O.W.frame.phaseView.raidBtn
 check(rb.__shown and rb.__enabled, "START RAID button")
@@ -680,8 +685,36 @@ rb.Click(rb)
 check(O.g.LASTPOPUP.which == "WLG_RAID" and O.g.LASTPOPUP.a == "4", "raid asks for confirmation")
 O.g.StaticPopupDialogs["WLG_RAID"].OnAccept(); advance(3)
 check(A.W.RaidsAttended("Dorran Emberfist") == 1 and A.W.RaidsAttended("Away Guy") == 0, "attendance: group got it, D didn't")
+check(A.W.RaidsAttended("Pat Gruff") == 0 and A.W.RaidsAttended("Guest Stranger") == 0, "attendance: Member rank and guest left out")
+# Options: bonus per raid, shared through the phase
+O.W.view = "opts"; O.W.Redraw()
+ov = O.W.frame.optsView
+check(ov.__shown and "+0.1" in ov.bonusBtn.__text, "officer Options tab shows the bonus (+0.1)")
+ov.bonusBtn.Click(ov.bonusBtn)
+b20 = [b for b in ov.bonusMenu.buttons.values() if b.value == 20][0]
+b20.Click(b20)
+check(O.g.LASTPOPUP.which == "WLG_BONUS" and O.g.LASTPOPUP.a == "0.2", "changing the bonus asks for confirmation")
+O.g.StaticPopupDialogs["WLG_BONUS"].OnAccept(None, O.g.LASTPOPUP.dlg.data); advance(3)
+check(all(c.W.Bonus() == 20 for c in (O, A, B, C, D)) and lst(A.W.Rankings("ms")[DAG])[0].sc == 5020,
+      "bonus 0.2 reached everyone; Dorran's dagger now 50.2")
+check(any("set the bonus per raid to 0.2" in O.W.ODB().olog[i].text for i in range(1, 3)), "bonus change in the officer log")
+A.lua.execute("local p = WLG.Phase(); WLG.Send('PSET', p.pid .. '^' .. p.rev .. '^' .. '100~' .. (GetServerTime() + 999), 'GUILD')"); advance(2)
+check(O.W.Bonus() == 20, "a raider can't change the bonus")
+O.W.SetBonus(10); advance(3)
+check(all(c.W.Bonus() == 10 for c in (O, A, B, C, D)), "bonus back to 0.1 everywhere")
+# Attendance tab (officers)
+O.W.view = "att"; O.W.Redraw()
+av = O.W.frame.attView
+arows = [r for r in av.rows.values() if r.__shown and r.key]
+check(av.__shown and len(arows) == 5 and arows[0].key in ("Dorran Emberfist", "Lia Brook", "Ray Der", "Selwyn Marsh")
+      and "1" in arows[0].raids.__text and "+0.1" in arows[0].bonus.__text, "attendance tab: raiders with raids and bonus")
+check(any(r.key == "Away Guy" and "0" in r.raids.__text for r in arows), "attendance tab: missed raid shows 0")
+A.W.view = "att"; A.W.Redraw()
+check(A.W.view == "mine" and not A.W.frame.tabs.att.__shown, "raiders have no Attendance/Options tabs")
+P.slash("")
+check(P.W.frame.notice.__shown and "Ask an officer for the Raid rank" in P.W.frame.notice.__text, "non-raider is told to ask for the Raid rank")
 dag = lst(A.W.Rankings("ms")[DAG])
-check([(e.name, e.s10) for e in dag] == [("Dorran Emberfist", 501), ("Lia Brook", 501), ("Away Guy", 500)], "dagger ranking with +0.1: " + str([(e.name, e.s10) for e in dag]))
+check([(e.name, e.sc) for e in dag] == [("Dorran Emberfist", 5010), ("Lia Brook", 5010), ("Away Guy", 5000)], "dagger ranking with +0.1: " + str([(e.name, e.sc) for e in dag]))
 ok, why = O.W.CanStartRaid()
 check(not ok and "that's this raid" in why, "second START RAID within 10 min refused")
 # another officer's start 5 minutes later is the same raid
@@ -719,7 +752,7 @@ loot_msg(O, "Dorran", DAG)
 O.lua.execute("WLG.lootEvents.__scripts.OnEvent(WLG.lootEvents, 'LOOT_SLOT_CLEARED')"); advance(2)
 check(all(len(lst(c.W.Phase().awards)) == 1 for c in (O, A, B, C, D)), "award recorded once and reached everyone (D too, via guild)")
 aw = A.W.Phase().awards[1]
-check(aw.name == "Dorran Emberfist" and aw.item == DAG and aw.list == "ms" and aw.s10 == 501, "award: Dorran, MS 50.1")
+check(aw.name == "Dorran Emberfist" and aw.item == DAG and aw.list == "ms" and aw.base == 50 and aw.raids == 1 and A.W.AwardScore(aw) == 5010, "award saved apart: Dorran, MS 50 + 1 raid = 50.1")
 check(not any(e.name == "Dorran Emberfist" for e in lst(A.W.Rankings("ms")[DAG])), "winner leaves the dagger ranking")
 rows = [r for r in lp.rows.values() if r.__shown]
 check(len(rows) == 3 and rows[0].target == "Lia Brook", "remaining dagger goes to Lia")
@@ -795,7 +828,7 @@ check(any("undid Cavedweller Bracers" in x for x in ologs) and any("logged Curse
       "officer log has the undo and the manual give: " + "; ".join(ologs))
 # an undo that arrives before its award: the award stays undone and the officer log says so
 O.lua.execute("WLG.Send('UNDO', WLG.Phase().pid .. '^' .. WLG.Phase().rev .. '^' .. '123.9.Selwyn', 'GUILD')"); advance(2)
-O.lua.execute("local p = WLG.Phase(); WLG.Send('AWARD', p.pid .. '^' .. p.rev .. '^' .. WLG.EncodeAward({ id = '123.9.Selwyn', t = 123, item = %d, name = 'Ray Der', list = 'free', s10 = 0, by = 'Selwyn Marsh', manual = true }), 'GUILD')" % CAPE)
+O.lua.execute("local p = WLG.Phase(); WLG.Send('AWARD', p.pid .. '^' .. p.rev .. '^' .. WLG.EncodeAward({ id = '123.9.Selwyn', t = 123, item = %d, name = 'Ray Der', list = 'free', base = 0, raids = 0, by = 'Selwyn Marsh', manual = true }), 'GUILD')" % CAPE)
 advance(2)
 check(not any(a.id == "123.9.Selwyn" for a in lst(A.W.Phase().awards)), "an award undone before it arrived stays undone")
 # raider can't send awards / undo / reset
@@ -804,13 +837,20 @@ A.lua.execute("WLG.Send('RESET', '1', 'GUILD')")
 advance(2)
 check(len(lst(O.W.Phase().awards)) == 3 and O.W.Phase() is not None, "raider undo/reset ignored")
 # late officer syncs raids and awards
+O.W.SetBonus(5); advance(2)
 E.online = True; E.login(); refresh_rosters(); advance(12)
+check(E.W.Bonus() == 5, "late officer got the bonus setting from the snapshot")
+O.W.SetBonus(10); advance(2)
 check(E.W.contentId == "rfc" and E.W.Phase() is not None and len(lst(E.W.Phase().awards)) == 3 and len(lst(E.W.Phase().raids)) == 1,
       "late officer caught up: RFC, raids and awards")
 for c, nm in ((O, "officer"), (A, "raider")):
-    for v in ("mine", "phase", "loot"):
+    for v in ("mine", "phase", "loot") + (("subs", "log", "att", "opts") if c is O else ()):
         c.W.view = v; c.W.Redraw(); hover_all(c, f"{nm} {v} (RFC)")
 O.W.RedrawLoot(); hover_all(O, "officer with loot panel")
+# a phase saved by v0.4 (one combined score in tenths) is split on load
+mig = O.lua.eval("(function() local db = { phase = { awards = { { s10 = 492, list = 'ms' }, { s10 = 0, list = 'free' } } } }; WLG.MigrateDB(db); return db end)()")
+m1, m2 = mig.phase.awards[1], mig.phase.awards[2]
+check(m1.base == 49 and m1.raids == 2 and m1.s10 is None and m2.base == 0 and mig.phase.bonus == 10, "v0.4 awards split into list points + raids")
 # reset everyone
 O.slash("")
 O.W.frame.reset.Click(O.W.frame.reset)

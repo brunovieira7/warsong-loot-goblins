@@ -199,8 +199,8 @@ local function sim(rest)
         local item
         for _, id in ipairs(p.recs[W.myName].ms) do if not (p.won and p.won[id] and p.won[id][W.myName]) then item = id break end end
         if not item then W.Print("nothing left on your main spec list") return end
-        local list, s10 = W.ClaimOf(W.myName, item)
-        local a = { id = W.Now() .. ".sim", t = W.Now(), item = item, name = W.myName, list = list, s10 = s10, by = o, manual = false }
+        local list, _, base, raids = W.ClaimOf(W.myName, item)
+        local a = { id = W.Now() .. ".sim", t = W.Now(), item = item, name = W.myName, list = list, base = base, raids = raids, by = o, manual = false }
         deliver("AWARD", p.pid .. "^" .. (p.rev + 1) .. "^" .. W.EncodeAward(a), o, "GUILD")
     elseif cmd == "reset" then
         local db = W.ODB()
