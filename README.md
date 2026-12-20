@@ -13,11 +13,11 @@ Open in game with `/wlg`.
 ## Install
 
 **With WowUp** (2.24.0 or newer, which knows the Forever client): pick your World of Warcraft: Forever client,
-then *Get Addons* → *Install from URL* → paste `https://github.com/brunovieira7/warsong-loot-goblins` → *Import*.
+then *Get Addons* → *Install from URL* → paste `https://github.com/warsong-loot-goblins/warsong-loot-goblins` → *Import*.
 WowUp then updates it like any other addon.
 
 **By hand:** download `WarsongLootGoblins-<version>-forever.zip` from the
-[latest release](https://github.com/brunovieira7/warsong-loot-goblins/releases/latest) and unzip it into
+[latest release](https://github.com/warsong-loot-goblins/warsong-loot-goblins/releases/latest) and unzip it into
 `World of Warcraft\_forever_\Interface\AddOns` (you should end up with `AddOns\WarsongLootGoblins\WarsongLootGoblins.toc`).
 
 Restart the game after installing or updating.
