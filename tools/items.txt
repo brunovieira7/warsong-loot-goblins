@@ -1,0 +1,227 @@
+# boss|id|name|type|slot|flags   (x = not on Wowhead's guide; classes=... for tokens)
+@content|hyjal|Phase 1: Hyjal Summit|Hyjal Summit
+Bandalar|278202|Dreampiercer|Polearm|Two-Hand|
+Bandalar|278209|Bandalar's Grasp|Fist|One-Hand|
+Bandalar|18202|Eskhandar's Left Claw|Fist|Off Hand|
+Bandalar|278208|Seed of Eternity|Trinket|Trinket|
+Bandalar|278519|Votive Ring|Ring|Finger|
+Bandalar|278215|Drape of the Black Thorn|Cloak|Back|
+Bandalar|278210|Moonwake Bands|Cloth|Wrist|
+Bandalar|278203|Moonwoven Leggings|Cloth|Legs|
+Bandalar|278212|Mantle of the Greatstag|Leather|Shoulder|
+Bandalar|278509|Vest of the Lightless Sky|Leather|Chest|
+Bandalar|278204|Wildkeeper's Cord|Leather|Waist|
+Bandalar|278211|Grovewalker Treads|Leather|Feet|
+Bandalar|278206|Dreamcaller's Visage|Mail|Head|
+Bandalar|278213|Stormroot Bindings|Mail|Wrist|
+Bandalar|278205|Longwatch Handguards|Mail|Hands|
+Bandalar|278496|Starbreaker Gauntlets|Mail|Hands|
+Bandalar|278207|Ironoak Breastplate|Plate|Chest|
+Bandalar|278513|Belt of Fallen Kingdoms|Plate|Waist|
+Bandalar|278214|Rootbreaker Boots|Plate|Feet|
+Ancient of Decay|278217|Wyr'raendor, the Rotcleaver|Axe2H|Two-Hand|
+Ancient of Decay|278216|Bulwark of Lost Seasons|Shield|Off Hand|
+Ancient of Decay|278271|Seed of Unreason|Amulet|Neck|
+Ancient of Decay|278270|Decayer's Drape|Cloak|Back|
+Ancient of Decay|278247|Hood of Twisted Renewal|Cloth|Head|
+Ancient of Decay|279484|Shawl of the Seventh Vision|Cloth|Head|
+Ancient of Decay|278236|Robe of Withered Boughs|Cloth|Chest|
+Ancient of Decay|278237|Mask of Festering Madness|Leather|Head|
+Ancient of Decay|278250|Sporebloom Bracers|Leather|Wrist|
+Ancient of Decay|279485|Gloves of Unbound Thought|Leather|Hands|
+Ancient of Decay|278497|Cord of Ancient Burden|Leather|Waist|
+Ancient of Decay|278248|Leggings of Forgotten Duty|Leather|Legs|
+Ancient of Decay|278251|Blightbark Hauberk|Mail|Chest|
+Ancient of Decay|278511|Kaldorei Resistance Leggings|Mail|Legs|
+Ancient of Decay|278238|Thornrot Treads|Mail|Feet|
+Ancient of Decay|279486|Dynastic Breastplate|Plate|Chest|
+Ancient of Decay|278239|Grips of Fading Life|Plate|Hands|
+Ancient of Decay|278240|Rootbound Girdle|Plate|Waist|
+Ancient of Decay|272403|Valiant's Waistguard|Plate|Waist|
+Ancient of Decay|278253|Fallen Grove Sabatons|Plate|Feet|
+Time-Lost Battalion|278218|Rumination|Sword1H|One-Hand|
+Time-Lost Battalion|278260|Wraithfang Knives|Thrown|Thrown|
+Time-Lost Battalion|278269|Basaltus' Seal|Ring|Finger|
+Time-Lost Battalion|278498|Astraea's Promise|Ring|Finger|x
+Time-Lost Battalion|278259|Phantom Commander Cloak|Cloak|Back|
+Time-Lost Battalion|278539|Astral Veil|Cloak|Back|
+Time-Lost Battalion|278263|Spritewing Mantle|Cloth|Shoulder|
+Time-Lost Battalion|278520|Moonscribe Trousers|Cloth|Legs|
+Time-Lost Battalion|278254|Footwraps of the Fallen Watch|Cloth|Feet|
+Time-Lost Battalion|278255|Echoesworn Brigandine|Leather|Chest|
+Time-Lost Battalion|278264|Vaelorian's Clutches|Leather|Hands|
+Time-Lost Battalion|278257|Spiritbound Wristguards|Mail|Wrist|
+Time-Lost Battalion|278256|Belt of Endless Marches|Mail|Waist|
+Time-Lost Battalion|279489|Starcaller Cord|Mail|Waist|
+Time-Lost Battalion|278266|Legionstriders|Mail|Feet|
+Time-Lost Battalion|278258|Greathelm of the Colossus|Plate|Head|
+Time-Lost Battalion|278526|Pauldrons of Zin-Azshari|Plate|Shoulder|
+Time-Lost Battalion|278268|Girdle of Living Granite|Plate|Waist|
+Time-Lost Battalion|278267|Legguards of the Last Stand|Plate|Legs|
+Sylvestris Dusksong|18203|Eskhandar's Right Claw|Fist|Main Hand|
+Sylvestris Dusksong|278220|Stormwraith's Talon|Fist|One-Hand|
+Sylvestris Dusksong|278219|Featherstorm Longbow|Bow|Ranged|
+Sylvestris Dusksong|278278|Libram of the Wild Sky|Libram|Relic|
+Sylvestris Dusksong|278547|Nighthunt Signet|Ring|Finger|
+Sylvestris Dusksong|278546|Shockseed Amulet|Amulet|Neck|
+Sylvestris Dusksong|278298|Skywarden Pendant|Amulet|Neck|
+Sylvestris Dusksong|278280|Tempestwing Circlet|Cloth|Head|
+Sylvestris Dusksong|278272|Belt of Restorative Gales|Cloth|Waist|
+Sylvestris Dusksong|278273|Roostkeeper's Visage|Leather|Head|
+Sylvestris Dusksong|278294|Dusksong Dungarees|Leather|Legs|
+Sylvestris Dusksong|278274|Summitrider Footpads|Leather|Feet|
+Sylvestris Dusksong|278499|Kindred Bands|?|Wrist|x
+Sylvestris Dusksong|278275|Cuirass of the Broken Oath|Mail|Chest|
+Sylvestris Dusksong|278295|Girdle of Soothing Winds|Mail|Waist|
+Sylvestris Dusksong|278297|Thundercrest Pauldrons|Plate|Shoulder|
+Sylvestris Dusksong|278296|Aerieguard Breastplate|Plate|Chest|
+Sylvestris Dusksong|278537|Great-Horn Gauntlets|Plate|Hands|
+Sylvestris Dusksong|278277|Huntmaster's Gauntlets|Plate|Hands|
+Old Gloomlurker|278227|Dreadmire Hatchet|Axe1H|One-Hand|
+Old Gloomlurker|278226|Wand of Forgotten Wails|Wand|Ranged|
+Old Gloomlurker|278419|Old Gloomlurker Eye|Trinket|Trinket|
+Old Gloomlurker|278426|Gloomrunner's Ring|Ring|Finger|
+Old Gloomlurker|278514|Shroud of Bygone Thrones|Cloak|Back|
+Old Gloomlurker|278420|Robe of Unseen Whispers|Cloth|Chest|
+Old Gloomlurker|278508|Last Seer's Handwraps|Cloth|Hands|
+Old Gloomlurker|278413|Mirewoven Mitts|Cloth|Hands|
+Old Gloomlurker|278421|Spaulders of Lost Paths|Leather|Shoulder|
+Old Gloomlurker|278414|Miststalker Leggings|Leather|Legs|
+Old Gloomlurker|278503|Boots of Hidden Tracks|Leather|Feet|
+Old Gloomlurker|278417|Helm of the Murkwatch|Mail|Head|
+Old Gloomlurker|278422|Gloomhide Chestguard|Mail|Chest|
+Old Gloomlurker|278510|Thunderwake Handguards|Mail|Hands|
+Old Gloomlurker|278416|Belt of Faded Steps|Mail|Waist|
+Old Gloomlurker|278425|Patient Terror Pauldrons|Plate|Shoulder|
+Old Gloomlurker|278418|Suffocating Gauntlets|Plate|Hands|
+Old Gloomlurker|278424|Girdle of the Drowned|Plate|Waist|
+Gharalis the Abyssal|278228|Halberd of Regret|Polearm|Two-Hand|
+Gharalis the Abyssal|280206|Abysswalker Greathammer|Mace2H|Two-Hand|
+Gharalis the Abyssal|278440|Totem of the Undergrove|Totem|Relic|
+Gharalis the Abyssal|278433|Loop of Lingering Echoes|Ring|Finger|
+Gharalis the Abyssal|278504|Gharalis' Nightmare|Amulet|Neck|
+Gharalis the Abyssal|278434|Specterskin Bracers|Cloth|Wrist|
+Gharalis the Abyssal|278428|Cincture of Possession|Cloth|Waist|
+Gharalis the Abyssal|279491|Stagspeaker Sash|Cloth|Waist|
+Gharalis the Abyssal|278442|Sunken Spaulders|Leather|Shoulder|
+Gharalis the Abyssal|278435|Bands of the Abyss|Leather|Wrist|
+Gharalis the Abyssal|278430|Rothide Handguards|Leather|Hands|
+Gharalis the Abyssal|278431|Pauldrons of the Hollow God|Mail|Shoulder|
+Gharalis the Abyssal|278438|Soulwake Gauntlets|Mail|Hands|
+Gharalis the Abyssal|278436|Leggings of Borrowed Flesh|Mail|Legs|
+Gharalis the Abyssal|279492|Boots of Gentle Rain|Mail|Feet|
+Gharalis the Abyssal|278432|Helm of the Empty Vessel|Plate|Head|
+Gharalis the Abyssal|278545|Dawnbloom Bracers|Plate|Wrist|
+Gharalis the Abyssal|278439|Monolith Sabatons|Plate|Feet|
+Kathris the Haunted|279028|Corrupted Pauldrons of the Warden|Token|Shoulder|classes=HUNTER,MAGE,DRUID
+Kathris the Haunted|279029|Corrupted Pauldrons of the Sentinel|Token|Shoulder|classes=PALADIN,ROGUE,PRIEST
+Kathris the Haunted|279030|Corrupted Pauldrons of the Harbinger|Token|Shoulder|classes=WARRIOR,SHAMAN,WARLOCK
+Kathris the Haunted|278229|Soulrip Staff|Staff|Two-Hand|
+Kathris the Haunted|278453|Whisperchain Amulet|Amulet|Neck|
+Kathris the Haunted|278505|Shackles of Lost Sisters|Cloth|Wrist|
+Kathris the Haunted|278463|Shriekstep Slippers|Cloth|Feet|x
+Kathris the Haunted|278449|Tunic of the Restless|Leather|Chest|
+Kathris the Haunted|278450|Phantomspeaker Mask|Mail|Head|
+Kathris the Haunted|278445|Vambraces of Bound Spirit|Plate|Wrist|
+Kathris the Haunted|278474|Legplates of Mourning|Plate|Legs|
+Elder Minderel|278222|Beastbreaker|Mace1H|One-Hand|
+Elder Minderel|278223|Fang of the Forlorn|?|One-Hand|x
+Elder Minderel|278317|Shroud of Vitality|Cloak|Back|
+Elder Minderel|278318|Headdress of Enduring Faith|Cloth|Head|
+Elder Minderel|278312|Frozen Shoulderpads|Cloth|Shoulder|
+Elder Minderel|278541|Vest of Unshackled Beasts|Cloth|Chest|
+Elder Minderel|278501|Blackthorne Boots|Cloth|Feet|
+Elder Minderel|278313|Cowl of Winter's Grace|Leather|Head|
+Elder Minderel|278542|Dreamsap Wristguards|Leather|Wrist|
+Elder Minderel|278319|Leggings of the White Summit|Leather|Legs|
+Elder Minderel|278480|Foreststalker Treads|Leather|Feet|
+Elder Minderel|278314|Chain of the Dark Elder|Mail|Chest|
+Elder Minderel|278544|Wildfang Chainmail|Mail|Chest|
+Elder Minderel|278321|Snowdrift Bindings|Mail|Wrist|
+Elder Minderel|278320|Waistband of Ala'ro|Mail|Waist|
+Elder Minderel|278315|Helm of the Unbreakable|Plate|Head|
+Elder Minderel|278322|Bearclaw Bracers|Plate|Wrist|
+Anara Chillwind|278221|Eventide Blade|Sword1H|Main Hand|
+Anara Chillwind|278305|Wand of Pale Light|Wand|Ranged|
+Anara Chillwind|278304|Prism of Duality|Trinket|Trinket|
+Anara Chillwind|278311|Ring of Last Light|Ring|Finger|
+Anara Chillwind|278538|Oath of Elune|Amulet|Neck|
+Anara Chillwind|279487|Shoulders of the First Priestess|Cloth|Shoulder|
+Anara Chillwind|278299|Robe of Veiled Stars|Cloth|Chest|
+Anara Chillwind|278306|Moonstep Slippers|Cloth|Feet|
+Anara Chillwind|278307|Starshaper Vestments|Leather|Chest|
+Anara Chillwind|278300|Astral Bindings|Leather|Wrist|
+Anara Chillwind|278308|Moonsplitter Cord|?|Waist|x
+Anara Chillwind|278302|Crown of the Crescent Hunt|Mail|Head|
+Anara Chillwind|278524|Moon Guard Warhelm|Mail|Head|
+Anara Chillwind|278309|Starfall Leggings|Mail|Legs|
+Anara Chillwind|278301|Phasewalkers|Mail|Feet|
+Anara Chillwind|278310|Gauntlets of Lunar Resolve|Plate|Hands|
+Anara Chillwind|278303|Shattering Star Girdle|Plate|Waist|
+Anara Chillwind|278500|Convergence Plate|Plate|Chest|x
+Tracker Stillwind|279040|Corrupted Boots of the Warden|Token|Feet|classes=HUNTER,MAGE,DRUID
+Tracker Stillwind|279041|Corrupted Boots of the Sentinel|Token|Feet|classes=PALADIN,ROGUE,PRIEST
+Tracker Stillwind|279042|Corrupted Boots of the Harbinger|Token|Feet|classes=WARRIOR,SHAMAN,WARLOCK
+Tracker Stillwind|16665|Tome of Tranquilizing Shot|Book|Book|classes=HUNTER
+Tracker Stillwind|278412|Cloak of the Unerring|Cloak|Back|
+Tracker Stillwind|278389|Wildweave Pants|Cloth|Legs|
+Tracker Stillwind|278390|Godhunter Grips|Leather|Hands|
+Tracker Stillwind|278410|Spaulders of the King's Hunt|Mail|Shoulder|
+Council of Thorns|278447|Sacred Glade Talwar|Sword1H|One-Hand|
+Council of Thorns|278454|Astralthorn Dagger|Dagger|Main Hand|x
+Council of Thorns|278460|Idol of the Wild Court|Idol|Relic|x
+Council of Thorns|291869|Wild God's Blessing|Trinket|Trinket|
+Council of Thorns|278407|Gloves of Flourishing Grace|Cloth|Hands|
+Council of Thorns|278455|Footwraps of Serenity|Cloth|Feet|x
+Council of Thorns|278457|Starsong Circlet|Leather|Head|
+Council of Thorns|279488|Nightsaber Leggings|Leather|Legs|
+Council of Thorns|278456|Rootbinder's Boots|Leather|Feet|
+Council of Thorns|278409|Ashleaf Treads|Leather|Feet|
+Council of Thorns|278458|Bracers of Natural Order|?|Wrist|x
+Council of Thorns|278522|Footpads of the Sisterhood|?|Feet|x
+Council of Thorns|278481|Final Bloom Spaulders|Mail|Shoulder|
+Council of Thorns|278443|Leggings of Ancient Council|Mail|Legs|
+The Wild King|279024|Corrupted Chestguard of the Warden|Token|Chest|classes=HUNTER,MAGE,DRUID
+The Wild King|279025|Corrupted Chestguard of the Sentinel|Token|Chest|classes=PALADIN,ROGUE,PRIEST
+The Wild King|279026|Corrupted Chestguard of the Harbinger|Token|Chest|classes=WARRIOR,SHAMAN,WARLOCK
+The Wild King|278477|Sorlandris, Branch of a Thousand Shapes|Staff|Two-Hand|
+The Wild King|278427|Worldspine Maul|Mace2H|Two-Hand|x
+The Wild King|280207|Amalgamation Splitter|Axe1H|One-Hand|x
+The Wild King|280213|Darkened Apotheosis Signet|Ring|Finger|
+The Wild King|278495|King's Covenant|Amulet|Neck|x
+The Wild King|280205|Cloak of Wild Majesty|Cloak|Back|x
+The Wild King|278488|Thaloruun, Crown of the Wild King|?|Head|x
+The Wild King|279482|Mantle of Malignant Ascension|?|Shoulder|x
+The Wild King|280210|Ritualforged Breastplate|?|Chest|x
+The Wild King|280208|Bracers of the Unmade King|?|Wrist|x
+Nythus the Dreambound|266151|Twisted Bough of the World Tree|Quest|Legendary quest|
+Nythus the Dreambound|278461|Secare'alas, Edge of Shattering Skies|Dagger|One-Hand|x
+Nythus the Dreambound|278405|Despair's End|Frill|Held In Off-hand|
+Nythus the Dreambound|278475|Gorget of Remorse|Amulet|Neck|
+Nythus the Dreambound|278429|Dreambound Husk|Leather|Chest|
+Nythus the Dreambound|278464|Gloves of Bitter Service|Leather|Hands|
+Nythus the Dreambound|278473|Sky-Shorn Bracers|Mail|Wrist|
+Nythus the Dreambound|278394|Drake Root Pauldrons|Plate|Shoulder|
+Dreambound Cache|278395|Band of the Bound Wyrm|Ring|Finger|x
+Dreambound Cache|278441|Dreamless Sky Epaulets|?|Shoulder|x
+Dreambound Cache|278444|Boots of Emerald Lightning|?|Feet|x
+Trash|279513|Dream's Divide|Dagger|Main Hand|
+Trash|279518|Nordrassil's Ward|Ring|Finger|
+Trash|279514|Springtide Sash|Leather|Waist|
+Trash|279515|Howling Peak Helm|Mail|Head|
+Trash|279516|Overgrowth Leggings|Mail|Legs|
+Trash|279517|Frost Giant Belt|Plate|Waist|
+Trash|279519|Gift of Cenarius|Misc|Misc|
+@content|rfc|Phase 2: Ragefire Chasm|Ragefire Chasm
+Oggleflint|272996|Trogg Scepter|Mace1H|Main Hand|
+Oggleflint|272999|Barbaric Crossbow|Crossbow|Ranged|
+Oggleflint|272998|Bone Knuckles|Fist|One-Hand|
+Taragaman the Hungerer|14149|Subterranean Cape|Cloak|Back|
+Taragaman the Hungerer|14148|Crystalline Cuffs|Cloth|Wrist|
+Taragaman the Hungerer|14145|Cursed Felblade|Sword1H|One-Hand|
+Jergosh the Invoker|14147|Cavedweller Bracers|Mail|Wrist|
+Jergosh the Invoker|14150|Robe of Evocation|Cloth|Chest|
+Jergosh the Invoker|14151|Chanting Blade|Dagger|One-Hand|
+Bazzalan|273003|Searing Dagger|Dagger|Main Hand|
+Bazzalan|273005|Satyrskin Cloak|Cloak|Back|
+Bazzalan|273007|Chasm Walkers|Leather|Feet|

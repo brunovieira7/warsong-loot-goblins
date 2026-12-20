@@ -1,0 +1,2 @@
+lupa>=2.0
+luaparser>=3.2

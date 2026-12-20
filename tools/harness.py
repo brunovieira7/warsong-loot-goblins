@@ -1,0 +1,797 @@
+"""Warsong Loot Goblins test harness: several fake WoW clients exchanging real addon messages.
+usage: python3 harness.py <addon folder>"""
+import sys, os, math
+from lupa import LuaRuntime
+
+ADDON = sys.argv[1]
+FILES = [l.strip() for l in open(os.path.join(ADDON, "WarsongLootGoblins.toc"), encoding="utf-8") if l.strip().endswith(".lua")]
+CLASS_IDS = {"WARRIOR": 1, "PALADIN": 2, "HUNTER": 3, "ROGUE": 4, "PRIEST": 5, "SHAMAN": 7, "MAGE": 8, "WARLOCK": 9, "DRUID": 11}
+
+STUBS = r'''
+frames = {}
+NOW = 1000
+local function newObj(kind, name, parent)
+  local o = { __kind = kind, __shown = true, __scripts = {}, __text = "", __enabled = true, __parent = parent, __events = {} }
+  setmetatable(o, { __index = function(t, k) return function() return nil end end })
+  function o:SetScript(ev, fn) self.__scripts[ev] = fn end
+  function o:GetScript(ev) return self.__scripts[ev] end
+  function o:Show() self.__shown = true end
+  function o:Hide() local was = self.__shown; self.__shown = false; if was and self.__scripts.OnHide then self.__scripts.OnHide(self) end end
+  function o:SetShown(v) if v then self:Show() else self:Hide() end end
+  function o:IsShown() return self.__shown end
+  function o:IsVisible() return self.__shown end
+  function o:SetText(t) self.__text = t; if self.__scripts.OnTextChanged then self.__scripts.OnTextChanged(self) end end
+  function o:GetText() return self.__text end
+  function o:SetTexture(t) self.__tex = t end
+  function o:SetRotation(r) self.__rot = r end
+  function o:Enable() self.__enabled = true end
+  function o:Disable() self.__enabled = false end
+  function o:IsEnabled() return self.__enabled end
+  function o:SetChecked(v) self.__checked = v end
+  function o:GetChecked() return self.__checked end
+  function o:LockHighlight() self.__locked = true end
+  function o:UnlockHighlight() self.__locked = false end
+  function o:CreateFontString() local x = newObj("FontString", nil, self); x.SetText = function(s, t) s.__text = t end; return x end
+  function o:CreateTexture() return newObj("Texture", nil, self) end
+  for _, k in ipairs({ "Normal", "Pushed", "Disabled", "Highlight" }) do
+    o["Set" .. k .. "Texture"] = function(self, t) local x = newObj("Texture", nil, self); x.__tex = t; self["__" .. k] = x end
+    o["Get" .. k .. "Texture"] = function(self) return rawget(self, "__" .. k) end
+  end
+  function o:GetWidth() return 100 end
+  function o:GetHeight() return 20 end
+  function o:Click() if self.__scripts.OnClick then self.__scripts.OnClick(self, "LeftButton") end end
+  function o:RegisterEvent(e) self.__events[e] = true end
+  table.insert(frames, o)
+  return o
+end
+function CreateFrame(kind, name, parent, template)
+  local o = newObj(kind, name, parent)
+  if name then _G[name] = o end
+  return o
+end
+UIParent = newObj("Frame")
+GameTooltip = newObj("GameTooltip")
+UISpecialFrames = {}
+tinsert = table.insert
+wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
+date = os.date
+time = os.time
+BackdropTemplateMixin = {}
+RAID_CLASS_COLORS = setmetatable({}, { __index = function() return { r = 1, g = 1, b = 1, colorStr = "ffffffff" } end })
+ITEM_QUALITY_COLORS = { [4] = { r = 0.64, g = 0.21, b = 0.93, hex = "|cffa335ee" } }
+SlashCmdList = {}
+StaticPopupDialogs = {}
+function StaticPopup_Show(which, a, b) LASTPOPUP = { which = which, a = a, b = b, dlg = {} }; return LASTPOPUP.dlg end
+PRINTS = {}
+print = function(...) local t = {} for i = 1, select("#", ...) do t[#t+1] = tostring(select(i, ...)) end PRINTS[#PRINTS+1] = table.concat(t, " ") end
+SHIFT = false
+IsShiftKeyDown = function() return SHIFT end
+-- clock and timers
+TIMERS = {}
+C_Timer = { After = function(s, fn) table.insert(TIMERS, { at = NOW + s, fn = fn }) end }
+GetTime = function() return NOW end
+GetServerTime = function() return math.floor(NOW) + 1800000000 end
+function RUN_DUE()
+  local ran = true
+  while ran do
+    ran = false
+    table.sort(TIMERS, function(a, b) return a.at < b.at end)
+    if TIMERS[1] and TIMERS[1].at <= NOW then local t = table.remove(TIMERS, 1); t.fn(); ran = true end
+  end
+end
+-- network
+OUTBOX = {}
+Enum = { SendAddonMessageResult = { Success = 0, AddonMessageThrottle = 3, ChannelThrottle = 8, AddOnMessageLockdown = 11 },
+         ClubMemberPresence = { Online = 1, OnlineMobile = 2, Offline = 3, Away = 4, Busy = 5 } }
+LOCKDOWN = false
+C_ChatInfo = { RegisterAddonMessagePrefix = function() return 0 end,
+  SendAddonMessage = function(p, body, chan, target)
+    if LOCKDOWN then return 11 end
+    assert(#body <= 255, "frame too long: " .. #body)
+    table.insert(OUTBOX, { p, body, chan, target or "" }); return 0 end }
+-- guild
+C_Club = { GetGuildClubId = function() return IN_GUILD and 7 or nil end,
+  GetClubMembers = function() local t = {} for i = 1, #MEMBERS do t[i] = i end return t end,
+  GetMemberInfo = function(_, i) return MEMBERS[i] end }
+C_CreatureInfo = { GetClassInfo = function(id) return { classFile = CLASSBYID[id] } end }
+C_GuildInfo = { GuildRoster = function() end }
+IsInGuild = function() return IN_GUILD end
+GetGuildInfo = function() if IN_GUILD then return "Warsong Goblins", MYRANK[1], MYRANK[2] end end
+GROUPMEMBERS = nil   -- full names, same order on every client
+INRAID = false
+local function split2(full) local a, b = full:match("^(%S+)%s+(.+)$"); return a or full, b end
+local function others() local t = {} for _, n in ipairs(GROUPMEMBERS or {}) do if n ~= MYNAME[1] .. " " .. MYNAME[2] then t[#t+1] = n end end return t end
+function UnitName(unit)
+  if unit == nil or unit == "player" then return MYNAME[1], MYNAME[2] end
+  local n = unit:match("^party(%d+)$")
+  if n then local o = others()[tonumber(n)]; if o then return split2(o) end return nil end
+  n = unit:match("^raid(%d+)$")
+  if n and GROUPMEMBERS and GROUPMEMBERS[tonumber(n)] then return split2(GROUPMEMBERS[tonumber(n)]) end
+  return nil
+end
+GetNumGroupMembers = function() return GROUPMEMBERS and #GROUPMEMBERS or 0 end
+IsInRaid = function() return GROUPMEMBERS ~= nil and INRAID end
+IsInGroup = function() return GROUPMEMBERS ~= nil end
+UnitIsUnit = function(a, b) local x1, y1 = UnitName(a); local x2, y2 = UnitName(b); return x1 == x2 and y1 == y2 end
+MLNAME = nil
+Enum.LootMethod = { Freeforall = 0, Roundrobin = 1, Masterlooter = 2, Group = 3, Needbeforegreed = 4, Personal = 5 }
+C_PartyInfo = { GetLootMethod = function()
+  if not MLNAME then return 3, nil, nil end
+  local me = MYNAME[1] .. " " .. MYNAME[2]
+  local partyID = 0
+  if MLNAME ~= me then for i, n in ipairs(others()) do if n == MLNAME then partyID = i end end end
+  local raidID
+  for i, n in ipairs(GROUPMEMBERS or {}) do if n == MLNAME then raidID = i end end
+  return 2, partyID, raidID end }
+RANDOM_ROLL_RESULT = "%s rolls %d (%d-%d)"
+LOOT_ITEM = "%s receives loot: %s."
+LOOT_ITEM_MULTIPLE = "%s receives loot: %sx%d."
+LOOT_ITEM_SELF = "You receive loot: %s."
+LOOT_ITEM_SELF_MULTIPLE = "You receive loot: %sx%d."
+LOOT = {}
+GetNumLootItems = function() return #LOOT end
+local function link(id) local it = ITEMSRC[id]; return "|cffa335ee|Hitem:" .. id .. "::::::::60:::::|h[" .. (it and it.name or "?") .. "]|h|r" end
+ITEMLINK = link
+GetLootSlotLink = function(slot) local id = LOOT[slot]; if id then return link(id) end end
+GetMasterLootCandidate = function(slot, i) local n = GROUPMEMBERS and GROUPMEMBERS[i]; if n then return split2(n) end end
+GIVES = {}
+GiveMasterLoot = function(slot, i) table.insert(GIVES, { id = LOOT[slot], name = GROUPMEMBERS[i] }); LOOT[slot] = false end
+ROLLSOUT = {}
+RandomRoll = function(a, b) table.insert(ROLLSOUT, { a, b }) end
+UnitClass = function() return MYCLASS, MYCLASS end
+-- items (client data derived from the addon's own type field)
+local TYPEMAP = { Cloth = {4,1}, Leather = {4,2}, Mail = {4,3}, Plate = {4,4}, Shield = {4,6}, Libram = {4,7}, Idol = {4,8}, Totem = {4,9},
+  Axe1H = {2,0}, Axe2H = {2,1}, Bow = {2,2}, Mace1H = {2,4}, Mace2H = {2,5}, Polearm = {2,6}, Sword1H = {2,7}, Staff = {2,10},
+  Fist = {2,13}, Dagger = {2,15}, Thrown = {2,16}, Wand = {2,19}, Ring = {4,0}, Amulet = {4,0}, Trinket = {4,0}, Cloak = {4,1}, Frill = {4,0} }
+local LOC = { ["Off Hand"] = "INVTYPE_WEAPONOFFHAND", Back = "INVTYPE_CLOAK", ["Held In Off-hand"] = "INVTYPE_HOLDABLE" }
+local function instant(id)
+  local it = ITEMSRC[id]; if not it then return nil end
+  local m = TYPEMAP[it.type]
+  if not m then return id, "Misc", "Misc", "", 134400, 15, 0 end
+  return id, "x", "y", LOC[it.slot] or "INVTYPE_X", 1000 + id % 7, m[1], m[2]
+end
+local function info(id) local it = ITEMSRC[id]; if it then return it.name, "|cffa335ee|Hitem:" .. id .. "|h[" .. it.name .. "]|h|r", 4 end end
+C_Item = { GetItemInfo = info, GetItemInfoInstant = instant, GetItemIconByID = function() return 999 end }
+'''
+
+clients = {}
+REALM = "-Testrealm"
+
+class Client:
+    def __init__(self, first, last, cls, rank_name, rank_index, version=None, online=True):
+        self.name = f"{first} {last}"
+        self.online = online
+        self.cls, self.rank_name, self.rank_index = cls, rank_name, rank_index
+        L = self.lua = LuaRuntime(unpack_returned_tuples=True)
+        L.execute(STUBS)
+        g = self.g = L.globals()
+        L.execute("CLASSBYID = {}")
+        for k, v in CLASS_IDS.items(): g.CLASSBYID[v] = k
+        L.execute(f'MYNAME = {{"{first}", "{last}"}}; MYCLASS = "{cls}"; IN_GUILD = true; MYRANK = {{"{rank_name}", {rank_index}}}; MEMBERS = {{}}')
+        self.version = version
+        self.loaded = False
+
+    def load(self):
+        for fn in FILES:
+            src = open(os.path.join(ADDON, fn), encoding="utf-8").read()
+            self.g.load(src, "@" + fn)("WarsongLootGoblins", self.lua.table())
+            if fn == "Data.lua":
+                self.lua.execute("ITEMSRC = {} for _, ct in ipairs(WLG_DATA.contents) do for _, b in ipairs(ct.bosses) do for _, it in ipairs(b.items) do ITEMSRC[it.id] = it end end end")
+            if fn == "Core.lua" and self.version:
+                self.g.WLG.VERSION = self.version
+        self.W = self.g.WLG
+        self.loaded = True
+
+    def login(self):
+        if not self.loaded: self.load()
+        self.lua.execute("WLG.eventFrame.__scripts.OnEvent(WLG.eventFrame, 'PLAYER_LOGIN')")
+
+    def set_members(self, members):
+        self.lua.execute("MEMBERS = {}")
+        for m in members:
+            presence = 1 if m.online else 3
+            # guildRankOrder 1-based here (GM = 1) to exercise the calibration
+            self.lua.execute(f'table.insert(MEMBERS, {{ name = "{m.name}{REALM}", guildRank = "{m.rank_name}", guildRankOrder = {m.rank_index + 1}, classID = {CLASS_IDS[m.cls]}, presence = {presence} }})')
+
+    def slash(self, s): self.g.SlashCmdList["WARSONGLOOTGOBLINS"](s)
+    def prints(self): return [p for p in self.g.PRINTS.values()]
+
+def guild():
+    return [c for c in clients.values()]
+
+def refresh_rosters():
+    for c in clients.values():
+        if c.loaded:
+            c.set_members(guild())
+            if c.online: c.lua.execute("WLG.ScanRoster()")
+
+def net(rounds=50):
+    """deliver all queued frames until quiet"""
+    for _ in range(rounds):
+        moved = False
+        for c in list(clients.values()):
+            if not c.online or not c.loaded: continue
+            out = list(c.g.OUTBOX.values()); c.lua.execute("OUTBOX = {}")
+            for fr in out:
+                p, body, chan, target = fr[1], fr[2], fr[3], fr[4]
+                moved = True
+                if chan == "GUILD":
+                    dests = [d for d in clients.values() if d is not c and d.online and d.loaded]
+                elif chan in ("PARTY", "RAID"):
+                    dests = [d for d in clients.values() if d is not c and d.online and d.loaded and getattr(d, "group", None) and d.group is getattr(c, "group", None)]
+                else:
+                    dests = [d for d in clients.values() if d.name == target and d.online and d.loaded]
+                for d in dests:
+                    d.W.OnAddonMessage(p, body, chan, c.name + REALM)
+        if not moved: return
+
+def advance(dt, step=0.25):
+    t = 0
+    while t < dt:
+        for c in clients.values():
+            if c.online and c.loaded:
+                c.lua.execute(f"NOW = NOW + {step}; RUN_DUE()")
+        net()
+        t += step
+
+fails = []
+def check(cond, msg):
+    print(("PASS " if cond else "FAIL ") + msg)
+    if not cond: fails.append(msg)
+
+def lst(t): return list(t.values()) if t is not None else []
+
+###########################################################################
+# Part 1: single client UI (as before) with no network
+###########################################################################
+A = clients["A"] = Client("Dorran", "Emberfist", "SHAMAN", "Officer", 1)
+A.login(); refresh_rosters()
+W, g = A.W, A.g
+check(W.me.spec == "Elemental" and W.CharKey() == "Dorran Emberfist" and W.myName == "Dorran Emberfist", "char, spec, my name")
+check(W.Role() == "officer", "rank 1 = officer")
+check(g.GetItemInfo is None, "no global GetItemInfo on this client")
+A.slash("")
+f = W.frame
+left, right = f.left, f.right
+check(f.__shown and f.content.__shown and not f.notice.__shown, "window opens")
+check(left.rows[1].__shown and "Bandalar's Grasp" in left.rows[1].name.__text, "first row drawn")
+check(left.shown > 100, f"left shows {left.shown} items, hides {left.hidden}")
+vis = [r.item for r in left.rows.values() if r.__shown]
+types = {it.type for it in vis}
+check("Plate" not in types and "Mail" in types and "Totem" in types and "Libram" not in types, "shaman filter")
+check(not any(it.id == 18202 for it in vis), "off-hand fist hidden for shaman")
+ids = []
+for k in range(3):
+    rows = [r for r in left.rows.values() if r.__shown]
+    ids.append(rows[0].item.id); rows[0].Click(rows[0])
+check(lst(W.me.ms) == ids, "click adds to MS in order")
+check(right.rows[1].score.__text == "50" and right.rows[3].score.__text == "48", "scores 50/49/48")
+right.rows[3]["up"].Click(right.rows[3]["up"])
+check(lst(W.me.ms) == [ids[0], ids[2], ids[1]], "move up")
+d = right.rows[1]["down"]
+check(abs(d.GetNormalTexture(d).__rot - math.pi) < 1e-9, "down arrow rotated")
+right.tabOS.Click(right.tabOS)
+check(W.Add("os", ids[0]) == False, "no item on both lists")
+heads = [h for h in left.heads.values() if h.__shown]
+heads[0].Click(heads[0])
+check(A.g.WarsongLootGoblinsDB.collapsed["Bandalar"] == True, "collapse saved")
+f.search.SetText(f.search, "stormroot")
+check({r.item.id for r in left.rows.values() if r.__shown} == {278213}, "search sees into collapsed boss")
+f.search.SetText(f.search, "")
+heads[0].Click(heads[0])
+right.tabMS.Click(right.tabMS)
+lua_tab_shown = f.tabs.subs.__shown
+check(lua_tab_shown, "officer sees tabs")
+
+###########################################################################
+# Part 2: protocol with several clients
+###########################################################################
+clients.clear()
+R = clients["R"] = Client("Dorran", "Emberfist", "SHAMAN", "Raid", 3)          # raider
+O1 = clients["O1"] = Client("Selwyn", "Marsh", "PRIEST", "Officer", 1) # officer
+O2 = clients["O2"] = Client("Mira", "Oak", "DRUID", "Officer", 1, online=False)  # officer, offline for now
+N = clients["N"] = Client("Bob", "Member", "WARRIOR", "Member", 4)         # not on the raid team
+for c in (R, O1, N): c.login()
+refresh_rosters()
+advance(8)
+check(R.W.status.known and not R.W.me.submitted, "raider asked an officer at login: not submitted")
+check(R.W.RoleOf("Selwyn Marsh") == "officer" and R.W.RoleOf("Bob Member") == "none", "roster ranks via C_Club (rank order calibrated)")
+check(lst(R.W.OnlineOfficers()) == ["Selwyn Marsh"], "online officers exclude offline Mira Oak")
+
+# raider builds long lists (several frames) and sends
+pool = [it.id for b in lst(R.g.WLG_DATA.bosses) for it in lst(b["items"]) if R.W.CanUse(it, "SHAMAN")]
+for i in pool[:40]: R.W.Add("ms", i)
+for i in pool[40:52]: R.W.Add("os", i)
+ok = R.W.CanSend()
+check(ok == True or (isinstance(ok, tuple) and ok[0]), "can send")
+R.slash("")
+R.W.frame.send.Click(R.W.frame.send)
+check(R.g.LASTPOPUP is not None and R.g.LASTPOPUP.which == "WLG_SEND" and R.g.LASTPOPUP.a == "40", "send asks for confirmation with counts")
+R.g.StaticPopupDialogs["WLG_SEND"].OnAccept()
+check(R.W.me.submitted.state == "pending" and not R.W.frame.__shown, "pending + window closed")
+frames_out = lst(R.g.OUTBOX)
+check(len(frames_out) >= 2 and all(len(fr[2]) <= 255 for fr in frames_out), f"lists split into {len(frames_out)} frames under 255 bytes")
+advance(5)
+rec = O1.W.ODB().subs["Dorran Emberfist"]
+check(rec is not None and lst(rec.ms) == pool[:40] and lst(rec.os) == pool[40:52] and rec.spec == "Elemental" and rec.display == "Dorran Emberfist", "officer got both lists, in order")
+check(R.W.me.submitted.state == "ok" and R.W.me.submitted.t == rec.t, "raider locked after officer confirmed")
+check("submitted" in O1.W.ODB().olog[1].text, "officer log: submitted")
+first_t = rec.t
+R.slash("")
+check(R.W.frame.lock.__shown and not R.W.frame.left.__shown and "Your lists are in" in R.W.frame.lock.text.__text, "raider sees locked screen, lists hidden")
+R.slash("")
+
+# raider tries to cheat: forget locally, send different lists
+advance(5)
+R.slash("dev unlock")
+R.W.Remove(pool[0]); R.W.Add("ms", pool[60])
+R.W.SendLists()
+advance(5)
+check(O1.W.ODB().subs["Dorran Emberfist"].t == first_t and lst(O1.W.ODB().subs["Dorran Emberfist"].ms)[0] == pool[0], "resubmission ignored, first kept")
+check("sent lists again" in O1.W.ODB().olog[1].text, "officer log: resubmission")
+check(R.W.me.submitted.state == "ok" and R.W.me.submitted.t == first_t, "raider re-locked to original submission")
+
+# reinstall: saved data gone
+R.g.WarsongLootGoblinsDB = None
+R.lua.execute("WLG.InitDB(); WLG.status.known = false")
+check(not R.W.me.submitted, "after reinstall nothing local")
+R.W.QueryStatus(True); advance(4)
+check(R.W.me.submitted and R.W.me.submitted.t == first_t, "reinstall: officer status locks the raider again")
+for i in pool[:10]: R.W.Add("ms", i)
+
+# non-raider can't submit
+N.lua.execute("WLG.me.ms = {278202}")
+N.lua.execute("WLG.Send('SUB', WLG.MyPayload(GetServerTime()), 'WHISPER', 'Selwyn Marsh')")
+advance(3)
+check(O1.W.ODB().subs["Bob Member"] is None and "isn't a raider" in O1.W.ODB().olog[1].text, "non-raider submission refused and logged")
+
+# spoofed clear from a non-officer
+N.lua.execute("WLG.Send('CLR', 'Dorran Emberfist~' .. GetServerTime(), 'GUILD')")
+advance(3)
+check(O1.W.ODB().subs["Dorran Emberfist"] is not None and R.W.me.submitted, "clear from non-officer ignored")
+
+# officer clears the raider
+O1.slash("")
+O1.W.view = "subs"; O1.W.Redraw()
+row = O1.W.frame.subsView.rows[1]
+check(row.__shown and "Dorran Emberfist" in row.name.__text and "Elemental" in row.name.__text, "submissions tab lists the raider with spec")
+check("Bob Member" not in O1.W.frame.subsView.missing.__text, "non-raider not in 'not sent yet'")
+row["del"].Click(row["del"])
+check(O1.g.LASTPOPUP.which == "WLG_CLEAR" and O1.g.LASTPOPUP.dlg.data == "Dorran Emberfist", "clear asks for confirmation")
+O1.g.StaticPopupDialogs["WLG_CLEAR"].OnAccept(None, "Dorran Emberfist")
+advance(3)
+check(O1.W.ODB().subs["Dorran Emberfist"] is None and O1.W.ODB().clears["Dorran Emberfist"], "officer data cleared + tombstone")
+check(not R.W.me.submitted and any("cleared your submission" in p for p in R.prints()), "raider unlocked and told")
+
+# raider sends again (allowed now)
+R.W.SendLists(); advance(5)
+second = O1.W.ODB().subs["Dorran Emberfist"]
+check(second is not None and second.t > first_t and R.W.me.submitted.state == "ok", "new submission after clear accepted")
+
+# second officer logs in with empty data and syncs
+O2.online = True
+O2.login(); refresh_rosters()
+advance(10)
+s2 = O2.W.ODB().subs["Dorran Emberfist"]
+check(s2 is not None and s2.t == second.t and lst(s2.ms) == lst(second.ms), "late officer synced the submission")
+check(O2.W.ODB().clears["Dorran Emberfist"] == O1.W.ODB().clears["Dorran Emberfist"], "late officer synced the clear")
+
+# officer data loss: raider re-sends automatically
+O1.lua.execute("WLG.ODB().subs = {}"); O2.lua.execute("WLG.ODB().subs = {}")
+R.W.QueryStatus(True); advance(5)
+check(O1.W.ODB().subs["Dorran Emberfist"] is not None and O1.W.ODB().subs["Dorran Emberfist"].t == second.t, "after officer data loss the raider's addon re-sent its lists")
+
+# old version gets told by an officer
+V = clients["V"] = Client("Old", "Timer", "MAGE", "Raid", 3, version="0.1.9")
+V.login(); refresh_rosters(); advance(8)
+check(any("outdated" in p and "WowUp" in p for p in V.prints()), "outdated client told to update with WowUp")
+check(not any("outdated" in p for p in R.prints()), "current client not told")
+
+# lockdown: frames wait, then go
+R.lua.execute("LOCKDOWN = true")
+R.lua.execute("WLG.Send('Q', '', 'WHISPER', 'Selwyn Marsh')")
+advance(3)
+check(len(lst(R.g.OUTBOX)) == 0 and R.W.QueueDepth() == 1, "message held during lockdown")
+R.lua.execute("LOCKDOWN = false"); advance(3)
+check(R.W.QueueDepth() == 0, "held message sent after lockdown")
+
+# no officer online
+for c in (O1, O2): c.online = False
+refresh_rosters()
+R.lua.execute("WLG.me.submitted = nil")
+ok, why = R.W.CanSend()
+check(not ok and "No officer" in why, "can't send with no officer online")
+
+###########################################################################
+# Part 3: solo test tools
+###########################################################################
+clients.clear()
+S = clients["S"] = Client("Dorran", "Emberfist", "SHAMAN", "Raid", 3)
+S.login(); refresh_rosters(); advance(8)
+S.slash("sim officer Test Officer")
+S.W.Add("ms", 278213)
+S.W.SendLists(); advance(3)
+check(S.W.me.submitted.state == "ok", "sim officer confirms your lists")
+S.slash("sim clear"); advance(1)
+check(not S.W.me.submitted, "sim officer clear unlocks you")
+S.slash("dev officer")
+check(S.W.MyRole() == "officer" and S.W.Role() == "raider", "dev officer is local only")
+S.slash("sim raider Lia Brook PRIEST"); advance(1)
+check(S.W.ODB().subs["Lia Brook"] is not None and S.W.ODB().subs["Lia Brook"]["class"] == "PRIEST", "sim raider submission arrives")
+S.slash("sim again Lia Brook"); advance(1)
+check("sent lists again" in S.W.ODB().olog[1].text, "sim resubmission logged")
+S.slash("")
+S.W.view = "log"; S.W.Redraw()
+check(S.W.frame.logView.__shown and "sent lists again" in S.W.frame.logView.rows[1].__text, "officer log tab shows entries")
+S.slash("sim reset")
+check(S.W.ODB().subs["Lia Brook"] is None, "sim reset removes fakes")
+S.slash("dev officer")
+S.W.Redraw()
+check(S.W.view == "mine" and not S.W.frame.tabs.subs.__shown, "back to raider view")
+errs = [p for p in sum((c.prints() for c in clients.values()), []) if "error" in p]
+check(not errs, "no errors printed: " + "; ".join(errs[:3]))
+
+###########################################################################
+# Part 4: the PHASE
+###########################################################################
+clients.clear()
+R = clients["R"] = Client("Dorran", "Emberfist", "SHAMAN", "Raid", 3)
+O1 = clients["O1"] = Client("Selwyn", "Marsh", "PRIEST", "Officer", 1)
+O2 = clients["O2"] = Client("Mira", "Oak", "DRUID", "Officer", 1, online=False)
+L = clients["L"] = Client("Late", "Comer", "MAGE", "Raid", 3, online=False)
+X = clients["X"] = Client("Sneaky", "Pete", "ROGUE", "Raid", 3)
+for c in (R, O1, X): c.login()
+refresh_rosters(); advance(8)
+shared = 278218   # Rumination (sword): shaman can't use, priest can't... pick usable for both
+both = [it.id for b in lst(R.g.WLG_DATA.bosses) for it in lst(b["items"]) if R.W.CanUse(it, "SHAMAN") and R.W.CanUse(it, "PRIEST")]
+shared = both[0]
+R.W.Add("ms", shared); R.W.Add("ms", both[1]); R.W.Add("os", both[5])
+O1.W.Add("ms", shared); O1.W.Add("ms", both[2]); O1.W.Add("os", both[5])
+R.W.SendLists(); O1.W.SendLists(); advance(6)
+check(O1.W.ODB().subs["Dorran Emberfist"] is not None and O1.W.ODB().subs["Selwyn Marsh"] is not None, "officer has raider + own submission")
+check(O1.W.me.submitted.state == "ok", "officer's own lists confirmed by itself")
+ok, why = R.W.CanStartPhase()
+check(not ok, "raider can't start the phase")
+O1.slash(""); O1.W.view = "subs"; O1.W.Redraw()
+sb = O1.W.frame.startBtn
+check(sb.__shown and sb.__enabled and sb.__text == "START PHASE", "START PHASE enabled for officer")
+sb.Click(sb)
+check(O1.g.LASTPOPUP.which == "WLG_START" and O1.g.LASTPOPUP.a == "2", "start asks for confirmation")
+O1.g.StaticPopupDialogs["WLG_START"].OnAccept()
+advance(6)
+pr = R.W.Phase()
+check(pr is not None and R.W.CountRecs(pr) == 2 and pr.by == "Selwyn Marsh", "raider received the phase snapshot")
+ms = R.W.Rankings("ms")
+top = lst(ms[shared])
+check(len(top) == 2 and top[0].s10 == 500 and top[1].s10 == 500, "shared first choice: tie at 50")
+check(lst(ms[both[1]])[0].s10 == 490 and lst(ms[both[1]])[0].name == "Dorran Emberfist", "second choice worth 49")
+os_ = lst(R.W.Rankings("os")[both[5]])
+check(len(os_) == 2 and all(e.s10 == 500 for e in os_), "off spec ranked separately from 50")
+check(any("phase has started" in p_ for p_ in R.prints()), "raider told the phase started")
+check(O1.W.ODB().olog[1].text.find("started the phase") is not None, "officer log: phase started")
+sb2 = O1.W.frame.startBtn; O1.W.Redraw()
+check(not sb2.__enabled and sb2.__text == "Phase running", "start button shows phase running")
+# raider UI
+R.slash("")
+check(R.W.frame.tabs.phase.__shown and R.W.frame.lock.__shown and R.W.frame.goPhase.__shown, "raider: my lists says 'in the phase' with a button")
+R.W.frame.goPhase.Click(R.W.frame.goPhase)
+pv = R.W.frame.phaseView
+check(pv.__shown and R.W.view == "phase", "phase loot tab opens")
+row1 = [r for r in pv.rows.values() if r.__shown and r.item.id == shared]
+check(len(row1) == 1 and "Dorran Emberfist" in row1[0].rank.__text and "Selwyn Marsh" in row1[0].rank.__text and "50" in row1[0].rank.__text, "phase row shows tie: " + (row1[0].rank.__text if row1 else "-"))
+check("ff00ff00Dorran Emberfist" in row1[0].rank.__text, "own name highlighted")
+check(not any(r.__shown and r.item.id == both[30] for r in pv.rows.values()), "unlisted items hidden by default")
+R.lua.execute("WLG.db.phaseHideEmpty = false; WLG.Redraw()")
+check(any(r.__shown and "nobody" in r.rank.__text for r in pv.rows.values()), "unlisted items shown as nobody when unticked")
+R.lua.execute("WLG.db.phaseHideEmpty = true")
+pv.osBtn.Click(pv.osBtn)
+check(R.W.phaseList == "os" and any(r.__shown and r.item.id == both[5] for r in pv.rows.values()), "OS toggle")
+pv.osBtn.Click(pv.msBtn)
+pv.search.SetText(pv.search, "selwyn")
+check(all("Selwyn" in r.rank.__text for r in pv.rows.values() if r.__shown) and any(r.__shown for r in pv.rows.values()), "search by player name")
+pv.search.SetText(pv.search, "")
+# scores with attendance and late start
+R.lua.execute("WLG.Phase().raids = { { who = { ['Dorran Emberfist'] = true } } }; WLG.InvalidateRankings()")
+check(R.W.FormatScore(lst(R.W.Rankings("ms")[shared])[0].s10) == "50.1" and lst(R.W.Rankings("ms")[shared])[0].name == "Dorran Emberfist", "+0.1 per raid breaks the tie")
+R.lua.execute("WLG.Phase().raids = nil; WLG.InvalidateRankings()")
+check(R.W.FormatScore(495) == "49.5" and R.W.FormatScore(450) == "45", "score formatting")
+
+def hover_all(c, label):
+    c.lua.execute("""
+      HOVER_ERRS = {}
+      local function vis(o) while type(o) == "table" do if rawget(o, "__shown") == false then return false end o = rawget(o, "__parent") end return true end
+      for _, o in ipairs(frames) do
+        local fn = rawget(o, "__scripts") and o.__scripts.OnEnter
+        if fn and vis(o) then
+          local ok, err = pcall(fn, o)
+          if not ok then HOVER_ERRS[#HOVER_ERRS + 1] = tostring(err) end
+          if o.__scripts.OnLeave then pcall(o.__scripts.OnLeave, o) end
+        end
+      end""")
+    errs = lst(c.g.HOVER_ERRS)
+    check(not errs, f"hovering everything in {label}: " + "; ".join(errs[:3]))
+for v in ("mine", "phase"):
+    R.W.view = v; R.W.Redraw(); hover_all(R, "raider " + v)
+for v in ("mine", "phase", "subs", "log"):
+    O1.W.view = v; O1.W.Redraw(); hover_all(O1, "officer " + v)
+R.W.view = "phase"; R.W.Redraw()
+
+# someone sends lists during the phase without asking
+X.W.Add("ms", shared)
+ok, why = X.W.CanSend()
+check(not ok and "ask an officer" in why, "can't send during phase without being let in")
+X.lua.execute("WLG.Send('SUB', WLG.MyPayload(GetServerTime()), 'WHISPER', 'Selwyn Marsh')")
+advance(3)
+check(O1.W.ODB().subs["Sneaky Pete"] is None and "without being let in" in O1.W.ODB().olog[1].text, "unrequested submission during phase refused")
+
+# late joiner logs in after the start
+L.online = True; L.login(); refresh_rosters(); advance(10)
+check(L.W.Phase() is not None and L.W.CountRecs(L.W.Phase()) == 2, "late login caught up with the phase")
+L.slash("")
+check(L.W.frame.lock.__shown and L.W.frame.ask.__shown, "late joiner sees 'ask to join'")
+L.W.frame.ask.Click(L.W.frame.ask); advance(3)
+check(O1.W.ODB().requests["Late Comer"] is not None and "asks to join" in O1.W.ODB().olog[1].text, "officer got the request")
+check(L.W.status.asked, "late joiner sees 'asked'")
+O1.W.view = "subs"; O1.W.Redraw()
+rq = [r for r in O1.W.frame.subsView.rows.values() if r.__shown and r.mode == "request"]
+check(len(rq) == 1 and rq[0].btn.__text == "Let in", "officer sees request with Let in")
+rq[0].btn.Click(rq[0].btn); advance(3)
+check(L.W.status.auth, "late joiner allowed")
+L.W.Redraw()
+check(L.W.frame.left.__shown and not L.W.frame.lock.__shown, "late joiner can build lists")
+L.W.Add("ms", shared); L.W.Add("ms", both[3])
+L.W.SendLists(); advance(4)
+check(O1.W.ODB().subs["Late Comer"] is not None and "waiting to be added" in O1.W.ODB().olog[1].text, "late lists arrive, waiting")
+O1.W.Redraw()
+wt = [r for r in O1.W.frame.subsView.rows.values() if r.__shown and r.mode == "waiting"]
+check(len(wt) == 1 and wt[0].dd.__text == "Start at: 50", "waiting row with starting points drop-down")
+wt[0].dd.Click(wt[0].dd)
+menu = O1.W.frame.startMenu
+check(menu.__shown, "starting points menu opens")
+b45 = [b for b in menu.buttons.values() if b.value == 45][0]
+b45.Click(b45)
+O1.W.Redraw()
+wt = [r for r in O1.W.frame.subsView.rows.values() if r.__shown and r.mode == "waiting"]
+check(wt[0].dd.__text == "Start at: 45", "picked 45")
+wt[0].btn.Click(wt[0].btn); advance(4)
+for c, nm in ((R, "raider"), (L, "late joiner"), (O1, "officer")):
+    rec = c.W.Phase().recs["Late Comer"]
+    check(rec is not None and rec.start == 45, f"{nm} has late joiner at 45")
+lc = [e for e in lst(R.W.Rankings("ms")[shared]) if e.name == "Late Comer"]
+check(len(lc) == 1 and lc[0].s10 == 450, "late joiner's first choice worth 45")
+check(L.W.frame.goPhase is not None and any("in the phase now" in p_ for p_ in L.prints()), "late joiner told they're in")
+check(L.W.Phase().rev == O1.W.Phase().rev == R.W.Phase().rev, "same phase revision everywhere")
+
+# officer removes someone from the phase
+O1.W.RemoveFromPhase("Late Comer"); advance(3)
+check(R.W.Phase().recs["Late Comer"] is None and not any(e.name == "Late Comer" for e in lst(R.W.Rankings("ms")[shared])), "removal reaches everyone")
+
+# second officer logs in later
+O2.online = True; O2.login(); refresh_rosters(); advance(12)
+check(O2.W.Phase() is not None and O2.W.Phase().rev == O1.W.Phase().rev and O2.W.Phase().recs["Late Comer"] is None, "late officer caught up with phase incl. removal")
+
+# two officers start at nearly the same time: everyone keeps the earlier one
+clients.clear()
+A1 = clients["A1"] = Client("Alpha", "One", "WARRIOR", "Officer", 1)
+A2 = clients["A2"] = Client("Beta", "Two", "PALADIN", "Officer", 1)
+RR = clients["RR"] = Client("Ray", "Der", "HUNTER", "Raid", 3)
+for c in (A1, A2, RR): c.login()
+refresh_rosters(); advance(8)
+RR.W.Add("ms", 278202); RR.W.SendLists(); advance(5)
+A2.lua.execute("NOW = NOW + 2")
+A1.W.StartPhase(); A2.W.StartPhase(); advance(8)
+pids = {c.W.Phase().pid for c in (A1, A2, RR)}
+check(len(pids) == 1 and list(pids)[0].endswith("Alpha One"), "simultaneous starts: everyone keeps the earlier phase " + str(pids))
+
+###########################################################################
+# Part 5: solo phase tools
+###########################################################################
+clients.clear()
+S = clients["S"] = Client("Dorran", "Emberfist", "SHAMAN", "Raid", 3)
+S.login(); refresh_rosters(); advance(8)
+S.slash("sim officer Test Officer")
+for i in both[:4]: S.W.Add("ms", i)
+S.W.SendLists(); advance(3)
+S.slash("sim phase"); advance(1)
+p_ = S.W.Phase()
+check(p_ is not None and S.W.CountRecs(p_) == 9 and p_.recs["Dorran Emberfist"] is not None, "sim phase: 8 fakes + me")
+tie = lst(S.W.Rankings("ms")[both[0]])
+check(len([e for e in tie if e.s10 == 500]) >= 3, "sim phase has a tie on my first choice")
+S.slash(""); S.W.view = "phase"; S.W.Redraw()
+check(S.W.frame.phaseView.__shown and any(r.__shown for r in S.W.frame.phaseView.rows.values()), "sim phase visible in tab")
+S.slash("sim reset"); S.slash("dev resetphase")
+check(S.W.Phase() is None, "sim reset + resetphase clear the phase")
+S.slash("sim officer Test Officer")
+S.lua.execute("WLG.me.submitted = nil; WLG.me.ms = {}; WLG.me.os = {}")
+S.slash("sim phase"); advance(1)
+check(S.W.Phase() is not None and S.W.Phase().recs["Dorran Emberfist"] is None, "phase without me")
+S.W.Redraw()
+check(S.W.frame.ask.__shown, "I see 'ask to join'")
+S.slash("sim letin"); advance(1)
+check(S.W.status.auth, "sim letin allows me")
+for i in both[:3]: S.W.Add("ms", i)
+S.W.SendLists(); advance(5)
+check(S.W.Phase().recs["Dorran Emberfist"] is not None and S.W.Phase().recs["Dorran Emberfist"].start == 45, "fake officer added me at 45")
+errs = [p for p in sum((c.prints() for c in clients.values()), []) if "error" in p]
+check(not errs, "no errors printed (phase): " + "; ".join(errs[:3]))
+
+###########################################################################
+# Part 6: phases, raids, master loot, rolls, loot log, reset (RFC)
+###########################################################################
+clients.clear()
+O  = clients["O"]  = Client("Selwyn", "Marsh", "PALADIN", "Officer", 1)
+A  = clients["A"]  = Client("Dorran", "Emberfist", "SHAMAN", "Raid", 3)
+B  = clients["B"]  = Client("Lia", "Brook", "PRIEST", "Raid", 3)
+C  = clients["C"]  = Client("Ray", "Der", "WARRIOR", "Raid", 3)
+D  = clients["D"]  = Client("Away", "Guy", "ROGUE", "Raid", 3)
+E  = clients["E"]  = Client("Late", "Officer", "MAGE", "Officer", 1, online=False)
+for c in (O, A, B, C, D): c.login()
+refresh_rosters(); advance(8)
+A.W.Add("ms", 278213)      # a Hyjal item, kept for later
+check(A.W.contentId == "hyjal" and A.W.ContentName() == "Phase 1: Hyjal Summit", "starts on Phase 1: Hyjal Summit")
+ok, why = A.W.CanSetContent()
+check(not ok, "raiders can't choose the phase")
+O.slash(""); O.W.Redraw()
+pk = O.W.frame.pick
+check(pk.__enabled and "Hyjal" in pk.__text, "officer has the phase picker")
+pk.Click(pk)
+rfcb = [b for b in O.W.frame.pickMenu.buttons.values() if b.cid == "rfc"][0]
+rfcb.Click(rfcb)
+check(O.g.LASTPOPUP.which == "WLG_CONTENT" and "Ragefire" in O.g.LASTPOPUP.a, "switch asks for confirmation")
+O.g.StaticPopupDialogs["WLG_CONTENT"].OnAccept(None, "rfc"); advance(3)
+check(all(c.W.contentId == "rfc" for c in (O, A, B, C, D)), "everyone switched to RFC")
+check(len(lst(A.W.me.ms)) == 0 and lst(A.W.char.lists.hyjal.ms) == [278213], "Hyjal lists kept aside, RFC lists empty")
+check({it.id for b in lst(A.g.WLG_DATA.bosses) for it in lst(b["items"])} == {272996,272999,272998,14149,14148,14145,14147,14150,14151,273003,273005,273007}, "RFC loot table loaded")
+check(not A.W.Add("ms", 278213), "can't add Hyjal items while on RFC")
+# lists: dagger tie A/B at #1, C has dagger #2; bracers tie A/C at #2; D (not in group) has dagger #1
+DAG, BRA, CAPE, FEL, BOOTS = 273003, 14147, 14149, 14145, 273007
+A.W.Add("ms", DAG); A.W.Add("ms", BRA); A.W.Add("os", BOOTS)
+B.W.Add("ms", DAG)
+C.W.Add("ms", FEL); C.W.Add("ms", BRA); C.W.Add("os", DAG)
+D.W.Add("ms", DAG)
+O.W.Add("ms", FEL)
+for c in (O, A, B, C, D): c.W.SendLists()
+advance(6)
+check(len(list(O.W.ODB().subs.keys())) == 5, "5 submissions")
+O.W.StartPhase(); advance(8)
+check(all(c.W.Phase() is not None and c.W.Phase().cid == "rfc" for c in (O, A, B, C, D)), "phase on RFC everywhere")
+ok, why = O.W.CanSetContent()
+check(not ok and "phase is running" in why, "can't switch phase while it runs")
+# group: O (master looter), A, B, C in a party; D is online but not in the group
+grp = object()
+members = ["Selwyn Marsh", "Dorran Emberfist", "Lia Brook", "Ray Der"]
+for c in (O, A, B, C):
+    c.group = grp
+    c.lua.execute("GROUPMEMBERS = {" + ",".join('"%s"' % m for m in members) + "}; MLNAME = 'Selwyn Marsh'")
+check(O.W.IsMasterLooter() and not A.W.IsMasterLooter(), "master looter detected via C_PartyInfo.GetLootMethod")
+ok, n = O.W.CanStartRaid()
+check(ok and n == 4, "officer can start raid with 4 in group")
+O.W.view = "phase"; O.W.Redraw()
+rb = O.W.frame.phaseView.raidBtn
+check(rb.__shown and rb.__enabled, "START RAID button")
+rb.Click(rb)
+check(O.g.LASTPOPUP.which == "WLG_RAID" and O.g.LASTPOPUP.a == "4", "raid asks for confirmation")
+O.g.StaticPopupDialogs["WLG_RAID"].OnAccept(); advance(3)
+check(A.W.RaidsAttended("Dorran Emberfist") == 1 and A.W.RaidsAttended("Away Guy") == 0, "attendance: group got it, D didn't")
+dag = lst(A.W.Rankings("ms")[DAG])
+check([(e.name, e.s10) for e in dag] == [("Dorran Emberfist", 501), ("Lia Brook", 501), ("Away Guy", 500)], "dagger ranking with +0.1: " + str([(e.name, e.s10) for e in dag]))
+ok, why = O.W.CanStartRaid()
+check(not ok and "that's this raid" in why, "second START RAID within 10 min refused")
+# another officer's start 5 minutes later is the same raid
+O.lua.execute("WLG.Send('RAID', WLG.Phase().pid .. '^' .. WLG.Phase().rev .. '^' .. WLG.EncodeRaid({ t = GetServerTime() + 300, by = 'Zed Officer', who = { ['Ray Der'] = true } }), 'GUILD')")
+advance(2)
+check(len(lst(A.W.Phase().raids)) == 1, "duplicate raid within 10 minutes discarded")
+
+# loot window: two daggers, the bracers, the cape nobody listed
+O.lua.execute(f"LOOT = {{ {DAG}, {DAG}, {BRA}, {CAPE} }}")
+A.lua.execute(f"LOOT = {{ {DAG}, {DAG}, {BRA}, {CAPE} }}")
+A.lua.execute("WLG.lootEvents.__scripts.OnEvent(WLG.lootEvents, 'LOOT_OPENED')")
+check(not A.W.lootPanel.__shown, "raider gets no master loot panel")
+O.lua.execute("WLG.lootEvents.__scripts.OnEvent(WLG.lootEvents, 'LOOT_OPENED')")
+lp = O.W.lootPanel
+check(lp.__shown, "master looter gets the panel")
+rows = [lp.rows[i] for i in range(1, 5)]
+check(rows[0].action == "award" and rows[0].target == "Dorran Emberfist" and rows[1].action == "award" and rows[1].target == "Lia Brook",
+      "two daggers, two tied at the top: one each, no roll (D not in group): %s / %s" % (rows[0].target, rows[1].target))
+check(rows[2].action == "roll" and "tie" in rows[2].line.__text, "bracers: tie between Dorran and Ray -> Start roll")
+check(not rows[3].act.__shown and "nobody" in rows[3].line.__text, "cape: nobody listed it")
+# award dagger 1: game message uses the first name only
+rows[0].act.Click(rows[0].act)
+gives = lst(O.g.GIVES)
+check(len(gives) == 1 and gives[0].name == "Dorran Emberfist", "GiveMasterLoot called with Dorran's candidate index")
+def loot_msg(client_from, name_in_msg, item):
+    for c in (O, A, B, C):
+        msg = (c.g.LOOT_ITEM % (name_in_msg, c.g.ITEMLINK(item))) if name_in_msg else (c.g.LOOT_ITEM_SELF % c.g.ITEMLINK(item))
+        c.lua.execute("WLG.lootEvents.__scripts.OnEvent(WLG.lootEvents, 'CHAT_MSG_LOOT', ...)", msg)
+loot_msg(O, "Dorran", DAG)
+O.lua.execute("WLG.lootEvents.__scripts.OnEvent(WLG.lootEvents, 'LOOT_SLOT_CLEARED')"); advance(2)
+check(all(len(lst(c.W.Phase().awards)) == 1 for c in (O, A, B, C, D)), "award recorded once and reached everyone (D too, via guild)")
+aw = A.W.Phase().awards[1]
+check(aw.name == "Dorran Emberfist" and aw.item == DAG and aw.list == "ms" and aw.s10 == 501, "award: Dorran, MS 50.1")
+check(not any(e.name == "Dorran Emberfist" for e in lst(A.W.Rankings("ms")[DAG])), "winner leaves the dagger ranking")
+rows = [r for r in lp.rows.values() if r.__shown]
+check(len(rows) == 3 and rows[0].target == "Lia Brook", "remaining dagger goes to Lia")
+# bracers tie: start roll -> popups for Dorran and Ray only
+rb2 = [r for r in rows if r.action == "roll"][0]
+rb2.act.Click(rb2.act); advance(1)
+check(A.W.rollPopup.__shown and C.W.rollPopup.__shown and not B.W.rollPopup.__shown, "roll popup only for the tied players")
+def do_roll(c, value):
+    c.W.rollPopup.roll.Click(c.W.rollPopup.roll)
+    check(len(lst(c.g.ROLLSOUT)) >= 1, c.name + " /roll called")
+    first = c.name.split()[0]
+    for d in (O, A, B, C):
+        d.lua.execute("WLG.lootEvents.__scripts.OnEvent(WLG.lootEvents, 'CHAT_MSG_SYSTEM', ...)", d.g.RANDOM_ROLL_RESULT % (first, value, 1, 100))
+do_roll(A, 77); do_roll(C, 30)
+O.W.RedrawLoot()
+rb2 = [r for r in lp.rows.values() if r.__shown and r.item == BRA][0]
+check("77" in rb2.line.__text and "30" in rb2.line.__text and rb2.action == "award" and rb2.target == "Dorran Emberfist", "rolls shown, award to the higher roll")
+# a roll by someone not in the tie is ignored
+O.lua.execute("WLG.lootEvents.__scripts.OnEvent(WLG.lootEvents, 'CHAT_MSG_SYSTEM', ...)", "Lia rolls 99 (1-100)")
+check(O.W.rolls[BRA].results["Lia Brook"] is None, "roll from someone outside the tie ignored")
+rb2.act.Click(rb2.act)
+loot_msg(O, "Dorran Emberfist", BRA); advance(2)
+check(len(lst(B.W.Phase().awards)) == 2 and B.W.Phase().awards[2].item == BRA, "bracers award recorded (full-name message)")
+# cape via Give to...
+rcape = [r for r in lp.rows.values() if r.__shown and r.item == CAPE][0]
+rcape.give.Click(rcape.give)
+gm = lp.giveMenu
+check(gm.__shown, "Give to menu opens")
+lb = [b for b in gm.buttons.values() if b.__shown and b.name == "Lia Brook"][0]
+lb.Click(lb)
+loot_msg(O, "Lia", CAPE); advance(2)
+last = lst(A.W.Phase().awards)[-1]
+check(last.item == CAPE and last.name == "Lia Brook" and last.list == "free", "cape given to Lia, logged as not on lists")
+# loot log tab
+A.slash(""); A.W.view = "loot"; A.W.Redraw()
+lv = A.W.frame.lootView
+shown_rows = [r for r in lv.rows.values() if r.__shown]
+check(lv.__shown and len(shown_rows) == 3 and not shown_rows[0].undo.__shown, "raider sees loot log (3), no undo button")
+check("You attended 1" in lv.footer.__text, "loot log shows attendance")
+O.W.view = "loot"; O.W.Redraw()
+orow = [r for r in O.W.frame.lootView.rows.values() if r.__shown and r.a.item == BRA][0]
+check(orow.undo.__shown, "officer has Undo")
+orow.undo.Click(orow.undo)
+check(O.g.LASTPOPUP.which == "WLG_UNDO", "undo asks for confirmation")
+O.g.StaticPopupDialogs["WLG_UNDO"].OnAccept(None, orow.a.id); advance(2)
+check(all(len(lst(c.W.Phase().awards)) == 2 for c in (O, A, B, C, D)) and any(e.name == "Dorran Emberfist" for e in lst(A.W.Rankings("ms")[BRA])),
+      "undo reached everyone; Dorran back in the bracers ranking")
+# manual give from the Phase tab
+O.W.view = "phase"; O.W.Redraw()
+frow = [r for r in O.W.frame.phaseView.rows.values() if r.__shown and r.item.id == FEL][0]
+frow.Click(frow)
+pgm = O.W.frame.phaseView.giveMenu
+check(pgm.__shown and [b for b in pgm.buttons.values() if b.__shown][0].name in ("Ray Der", "Selwyn Marsh"), "phase give menu lists claimants first")
+rd = [b for b in pgm.buttons.values() if b.__shown and b.name == "Ray Der"][0]
+rd.Click(rd)
+check(O.g.LASTPOPUP.which == "WLG_GIVE", "manual give asks for confirmation")
+O.g.StaticPopupDialogs["WLG_GIVE"].OnAccept(None, O.g.LASTPOPUP.dlg.data); advance(2)
+last = lst(C.W.Phase().awards)[-1]
+check(last.item == FEL and last.name == "Ray Der" and last.manual, "manual award logged everywhere")
+# raider can't send awards / undo / reset
+A.lua.execute("WLG.Send('UNDO', WLG.Phase().pid .. '^' .. WLG.Phase().rev .. '^' .. WLG.Phase().awards[1].id, 'GUILD')")
+A.lua.execute("WLG.Send('RESET', '1', 'GUILD')")
+advance(2)
+check(len(lst(O.W.Phase().awards)) == 3 and O.W.Phase() is not None, "raider undo/reset ignored")
+# late officer syncs raids and awards
+E.online = True; E.login(); refresh_rosters(); advance(12)
+check(E.W.contentId == "rfc" and E.W.Phase() is not None and len(lst(E.W.Phase().awards)) == 3 and len(lst(E.W.Phase().raids)) == 1,
+      "late officer caught up: RFC, raids and awards")
+for c, nm in ((O, "officer"), (A, "raider")):
+    for v in ("mine", "phase", "loot"):
+        c.W.view = v; c.W.Redraw(); hover_all(c, f"{nm} {v} (RFC)")
+O.W.RedrawLoot(); hover_all(O, "officer with loot panel")
+# reset everyone
+O.slash("")
+O.W.frame.reset.Click(O.W.frame.reset)
+check(O.g.LASTPOPUP.which == "WLG_RESET_OFFICER", "officer reset offers Everyone / Just me")
+A.W.frame.reset.Click(A.W.frame.reset)
+check(A.g.LASTPOPUP.which == "WLG_RESET_SELF", "raider reset is this client only")
+O.g.StaticPopupDialogs["WLG_RESET_OFFICER"].OnAccept(); advance(3)
+check(all(c.W.Phase() is None and c.W.contentId == "hyjal" and not c.W.me.submitted and len(lst(c.W.me.ms)) == 0 for c in (O, A, B, C, D, E)),
+      "reset everyone: every client back to the start")
+check(any("reset Warsong Loot Goblins for everyone" in x for x in A.prints()), "raider told about the reset")
+errs = [x for x in sum((c.prints() for c in clients.values()), []) if "error" in x]
+check(not errs, "no errors printed (loot): " + "; ".join(errs[:3]))
+
+print("\n%d failures" % len(fails))
+sys.exit(1 if fails else 0)

@@ -1,0 +1,73 @@
+# Guild raid loot addon — original spec (2026-12-18)
+
+The addon is for helping the guild to sort out raid loots. The brief description is: The player will open the addon for the first time, the addon detects if the guild rank of the player is "Raid". if not just shows a message that the player is not a raider. if he is, the addon will fetch a pre-saved list of raid items based on the class/spec of the player. the player can change his spec on a drop down, the loot will change to add only the items shown as usable for his class/spec from a list on a site I will list after. other items from the raid can be shown as well if a button is clicked, those should show with a different alpha so the player knows its "offspec". the player will then click the item on the list (on the left) and the item will be removed from the list and added to a second list to the right. the second list must allow ordering (dragging or arrow up/down). the list on the left has to show the boss, the item and tooltip of the item on mouseover, and displayed per boss (so it shows boss name non clickable and the loot below with a tabulation). the player can change the list on the right to be main spec or offspec, those lists will be distinct and ordered independently. After the player chooses his list, theres a button to close and send list. this button will grab the list ordered and pass to everyone with the addon (so you need to research how addons do that communication, i guess its creating a public channel with odd name and monitoring). Players with the officer rank will get that list on their addons, but the list wont be showing (on another tab, named submissions, since they need to select as well) only for instance: Dorran Emberfist - Elemental (colored per class). So this covers the player choosing his main spec and off spec list and submitting. an officer can click on an X next to the name to clear submission, then officer addons will accept new submissions from that player (so clicking X deletes the player submission from the officers, a channel command to do it, only accepted if sent by officers). a player that submitted his list and is on the "submissions" list will generate a log for officers as resubmission and his submission discarded (player that reset addon forcefully). When a player logs, the addon checks with an officer if it has submission if so, lists are not shown (if addon was reinstalled, or wow reinstalled). Thats the LOCKED state on submissions. not even officers can look at the players list. Once the officers think enough or everyone sent their submissions, on the submissions tab they can click "START PHASE" at the bottom of the tab. this sets the state to PHASE and broadcast to raiders/officers, when players try to get status info (logging will request status info on the secret channel, if they were offline on start phase) their addons get the status PHASE, they can see everyones list (ask for a broadcast, all addons will get the list) and show the boss name and the loots ordered. whats the order? when the PHASE starts, the addon on the officer that clicked will order EACH of the loots. so player A has loot X as his first, it's worth 50 for A. if B has loot X as second it's worth 49. so item X from the boss will show on the addons X: A(50), B(49) ... on a tie it shows A B (50) , C (49), etc. so on PHASE everyone can see the list on the loots. thats the setup. the player can select MS or OS to see the lists (every player has 2, each start on 50) 
+The addon will also save RAIDS. an officer can START RAID, and when it does, the addon will save the date / time of the raid, the PHASE raid (the addon will have its data, only 20men) and everyone that were on the officer raid at that time. all those players gain 0.1 to all their items, forever, while the phase lasts. all changes should be broadcasted so only the raider that clicks start raid broadcasts. if 2 clicked at the same time, the addon should see the same DATE and discard one.
+with that, the raid starts, a boss is killed. the addon detects the boss killed, on the LOOT WINDOW (the officer has master loot) to the side of each loot it should show whoever has the highest score on the list with the number so the officer can pass the item. on a TIE, show all the players tied and on their screen a popup to ROLL for the item will show, showing the item . the addon on the master looter officer will then show a window with the rolls of the players and he can award the item. when an item is awarded to a player, the master looter should broadcast and the addon should save that player A got item X, so everyone has the new list. also everyone can see a tab with loots with the datetime , loot, and raider who got it.
+thats the description of what we need to do. keep it. tell me if you have any questions and then we move on to develop, step by step, I will guide you
+## Decisions (Q&A, 2026-12-18)
+- Name: **Warsong Loot Goblins**.
+- Ranks: GM and officers identified by rank; raiders by the rank named "Raid". Officers also submit lists.
+- Login with no officer online: show "waiting for an officer", lists hidden. Addon must know reliably if it has submitted; cover broadcast corner cases.
+- Late joiners during PHASE: player clicks "Request open" -> logged; officers see it in the log with an Authorize button that lets the player make his list.
+- Score = 50 - (position - 1); no list length cap for now. +0.1 per attended raid applies to every item on MS and OS.
+- On award: winner's entry vanishes from that item's ranking (kept in loot log); others keep their scores (no shifting up).
+- Loot priority: any MS claimant in the current raid beats all OS; OS only if nobody in the raid has it on MS.
+- Duplicates: 2 copies -> top two get one each; with a tie, tied players roll (e.g. 3 tied for 2 copies: 3 roll, top 2 win).
+- END PHASE: later, when the next raid tier comes.
+- Content: one 20-man raid only: **Hyjal Summit**. Not Onyxia, not Barrow Deeps.
+- Attendance: everyone in the officer's raid group at the moment of START RAID; late arrivals get no 0.1.
+- Duplicate START RAID: two starts within 10 minutes = same raid; second discarded.
+- Ties: popup triggers a real /roll; addon reads the server's roll messages from system chat.
+- Loot: only the master looter opens boss loot; the addon adds info beside the normal loot window. Study existing raid loot addons (Gargul, RCLootCouncil, etc.) for master-loot handling.
+- Item data: all Hyjal Summit bosses and loot from Wowhead WoW: Forever. No class/spec filtering: every item open; player may put any item on MS or OS, but an item can be on only one list (remove it there to add it to the other).
+
+## Decisions round 2 (2026-12-18)
+- Ranks: rank index 0-1 = officers (GM + Officer); rank named "Raid" = raiders.
+- Spec drop-down kept as a label only (shown on submissions, e.g. "Dorran Emberfist - Elemental"). Hide only items the class can't use (armor type / weapon type / class-restricted); everything usable is shown. No offspec dimming button.
+- Loot window: only players currently in the raid group count; item list views dim players not in the raid.
+- Nobody listed the item: show no name; officers decide.
+- Loot log: officers have Undo on any award, and can manually log "give item X to player Y" (covers wrong-person + trade fixes).
+- Ties: roll window 2 minutes. Missing rolls just don't count; master looter sees who rolled / who didn't and awards manually; the award is what gets logged.
+- Late joiners: "Request open" only for players who never submitted. After they submit, officers pick their starting points (50 or lower) on the submissions tab.
+- UI language: English.
+
+## Build log
+- 2026-12-18 v0.1.0: Data.lua (Hyjal, 13 bosses + Dreambound Cache + Trash, 212 items; base = Wowhead Forever loot guide,
+  23 extras from conquestcapped / AH Trader flagged x). Rank gate, spec label drop-down, class usability filter (game item
+  class first, table fallback), left loot list by boss with tooltips, right MS/OS lists with arrows/remove, scores 50..
+  Sources + generator + lupa harness in tools/. Send button disabled (step 2 = comms/submissions).
+- 2026-12-18 v0.1.1: fix: global GetItemInfo is missing on this client -> use C_Item.GetItemInfo / GetItemInfoInstant / GetItemIconByID. Redraw errors now print to chat. Harness now stubs the client this way.
+- 2026-12-19 v0.1.2: down arrow = rotated up texture (client's ScrollDown texture is a double arrow); left search box (name/type/slot/boss); collapsible boss headers with arrow + count, saved in db.collapsed, shift-click = all; search ignores collapse.
+- 2026-12-19 v0.2.0 (step 2): Comm.lua (prefix WLGoblins, PROTO 1, frames "proto\tver\tcmd\tmid\ti\tn\tdata", 200-byte chunks,
+  token bucket 6 burst / 1.5 per s, retries on throttle, waits out AddOnMessageLockdown), Sync.lua (roster via C_Club with
+  rank-order calibration from GetGuildInfo; names keyed "First Last" without realm; SUB/Q/ST/CLR/HI/OLD/DIG/REC/TOMB;
+  earliest submission wins, clear tombstones win over older submissions; raider auto-resends if officers lost data),
+  UI tabs My lists / Submissions / Officer log, locked screen, send + clear confirm popups, Dev.lua (/wlg dev officer,
+  /wlg dev unlock, /wlg debug, /wlg sim officer|raider|again|clear|reset). Harness: multi-client network, 57 checks.
+  Reference learned from EllesmereUISimpleLootCouncil (Forever names, C_Club roster, lockdown handling).
+- 2026-12-19 v0.3.0 (step 3, PHASE): Phase.lua + PhaseUI.lua. START PHASE (officer, confirm) builds db.phase {pid=t:by, t, by,
+  rev, recs (submissions + start points)} and broadcasts PSNAP (recs joined by "^", rec~start); every client ranks locally:
+  score10 = (start - (pos-1))*10 + raids attended (tenths), ties grouped, MS and OS separate. Earliest phase wins if two
+  officers start at once. ST now: phase~st~ct~pid~rev~auth~asked; behind clients PSYNC -> PSNAP whisper.
+  Late join: REQ -> officer "Let in" (AUTH guild) -> player sends SUB -> "Waiting to be added" with Start at drop-down
+  (50..31) -> Add to phase (PADD). Remove from phase (PDEL). Lists sent during phase without AUTH are refused + logged.
+  Tabs moved to title row (My lists / Phase loot / Submissions-Raiders / Officer log). Phase loot tab: MS/OS, "Only items
+  someone listed" checkbox, search (item/boss/player), collapsible bosses (db.pcollapsed), ranking line + full tooltip,
+  own name green, grey = not in your group. Sim: /wlg sim phase|ask|letin, /wlg dev resetphase. Harness 116 checks
+  (incl. hover-every-button).
+- 2026-12-20 v0.4.0 (steps 4-6 + phase picker + test reset), PROTO 2:
+  * Phases (content): Data.lua WLG_DATA.contents = Phase 1: Hyjal Summit (hyjal), Phase 2: Ragefire Chasm (rfc, test;
+    ids from conquestcapped RFC guide). Officers pick in a drop-down (only while no phase runs) -> CONTENT cid~t (guild);
+    newest t wins; ST/DIG carry cid+t so offline clients follow. Lists kept per phase (char.lists[cid]); W.me is a proxy.
+    Switching clears officer submissions/requests. SUB/REC/TOMB prefixed cid@.
+  * START RAID (officer, Phase tab): everyone in the officer's group gets +0.1 on every item; RAID msg; two starts within
+    10 min = same raid (earlier kept). Raids + awards travel in the phase snapshot (P/R/A entries).
+  * Master loot (Loot.lua): ML detection via C_PartyInfo.GetLootMethod; panel next to LootFrame on LOOT_OPENED for current
+    phase items; allocation MS groups then OS, only players in the group, copies go down the line; ties -> Start roll
+    (ROLL to PARTY/RAID, 2 min popup with Roll/Pass, RandomRoll) -> rolls read from CHAT_MSG_SYSTEM (RANDOM_ROLL_RESULT,
+    first-name or full name) -> Award to top roller; Give to... (any candidate). GiveMasterLoot; award recorded from
+    CHAT_MSG_LOOT (LOOT_ITEM / LOOT_ITEM_SELF) on the ML -> AWARD (guild). Winner leaves that item's ranking.
+  * Loot log tab (everyone): date, item, winner, MS/OS score or "not on their lists", by; officer Undo (UNDO msg).
+    Officers log trades/fixes by clicking an item in the Phase tab -> pick player (manual award).
+  * TEST: Reset (test) button bottom-left for everyone; officers can reset every client (RESET msg, officers only).
+  * Dev: /wlg dev lootwin (pretend loot window), /wlg sim raid, /wlg sim award. Harness 175 checks.

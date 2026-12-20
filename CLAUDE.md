@@ -1,0 +1,149 @@
+# Warsong Loot Goblins — notes for Claude Code
+
+World of Warcraft: Forever guild addon. Raiders rank the items they want (main spec / off spec), send the
+lists to officers, and during a "phase" everyone sees who is next in line for each item; the master looter gets a panel
+next to the loot window with the right winner, ties go to /roll, awards are logged and broadcast.
+
+Full requirements, every decision the owner made, and the build log: `docs/SPEC.md` (read it before changing behaviour).
+Local, uncommitted setup (game paths, account, push details): `CLAUDE.local.md`, if present.
+
+## Status (v0.4.0, 20 Dec 2026)
+
+- Built: lists + submissions + LOCKED state, officer sync, PHASE + rankings, late joiners, phase picker
+  (Phase 1: Hyjal Summit, Phase 2: Ragefire Chasm for testing), START RAID attendance, master loot panel with ties/rolls,
+  awards, loot log with Undo, manual give, version check, test Reset.
+- Verified in game (solo): window, lists, search, collapse, send/lock with a simulated officer, officer views,
+  real guild roster via C_Club.
+- NOT yet verified in game: messages between two real players, master loot (panel position next to LootFrame,
+  GetMasterLootCandidate order, the name format in "X receives loot" and "X rolls N (1-100)" messages), START RAID in a
+  real group. First real test planned: RFC with an officer (see "Test plan" below).
+
+## Layout
+
+```
+src/WarsongLootGoblins/   the addon (what gets copied to Interface\AddOns\WarsongLootGoblins)
+tools/harness.py          test harness: several fake WoW clients exchanging real addon messages (lupa)
+tools/gen_data.py         builds src/.../Data.lua from tools/items.txt
+tools/items.txt           loot tables per phase ("@content|id|name|raid" then "boss|id|name|type|slot|flags")
+tools/requirements.txt    lupa, luaparser
+tools/package.py          builds the release zip + release.json (used by .github/workflows/release.yml)
+docs/SPEC.md              spec + decisions + build log
+deploy.ps1                copy src into the game's AddOns folder and verify hashes
+```
+
+## Commands
+
+```powershell
+pip install -r tools/requirements.txt
+python tools/harness.py src/WarsongLootGoblins      # must end with "0 failures" (175 checks at v0.4.0)
+python tools/gen_data.py tools/items.txt src/WarsongLootGoblins/Data.lua   # after editing items.txt
+.\deploy.ps1                                         # copy into Interface\AddOns (path: -AddOns, deploy.local.txt or default)
+```
+
+After deploying: `/reload` in game is enough when only existing .lua files changed. A NEW file or any .toc change needs
+a full game restart. Saved data: `_forever_\WTF\Account\<ACCOUNT>\SavedVariables\WarsongLootGoblins.lua`
+(written on /reload or logout only).
+
+Always run the harness before deploying, and add checks for anything new. The owner tests in game and sends screenshots.
+
+## Lua and harness rules
+
+- WoW runs Lua 5.1: no `goto`, no `//`, no `<const>`. lupa runs 5.4/5.5: loop variables are read-only there
+  (don't assign to a `for` variable), `%d` in string.format needs integers.
+- Harness frame stubs return a function for ANY missing field (real frames return nil). A failure involving a field
+  that is nil in real WoW is a harness artifact: prefer storing explicit `false`, reading locals, or checking `__shown`.
+- `hover_all()` in the harness calls every visible OnEnter: keep tooltips error-free.
+- Multi-returns: wrap in parentheses when only the first value is wanted (`math.max(a, (f()))`).
+
+## Forever client quirks (learned the hard way)
+
+- Global `GetItemInfo` / `GetItemInfoInstant` are missing: use `C_Item.GetItemInfo` etc. (Core.lua has W.GetItemInfo).
+- Characters are "First Last" (two words). Key everyone by that name WITHOUT "-Realm" (`W.NameKey`).
+  `UnitName(unit)` returns first, last separately. Whisper targets are the two-word name without realm.
+- Guild roster: `C_Club.GetGuildClubId/GetClubMembers/GetMemberInfo` (guildRank, guildRankOrder, classID, presence).
+  guildRankOrder's base is calibrated against our own `GetGuildInfo` rank index (0 = GM).
+- Values may be "secret" (`issecretvalue`): check before use (W.IsSecret).
+- `C_ChatInfo.SendAddonMessage` returns `Enum.SendAddonMessageResult`; `AddOnMessageLockdown` happens during boss
+  encounters: the queue waits and retries. Frames must stay under 255 bytes (we use 200-byte data chunks).
+- Master loot: `C_PartyInfo.GetLootMethod()` -> method, partyID, raidID (`Enum.LootMethod.Masterlooter`);
+  `GetMasterLootCandidate(slot, i)` returns first name and surname separately; `GiveMasterLoot(slot, i)`.
+- Reference addon on this client: `EllesmereUISimpleLootCouncil` (in the AddOns folder) — copy its patterns.
+- Hand-built drop-downs; UIPanelButtonTemplate, BackdropTemplate, UIPanelScrollFrameTemplate, UICheckButtonTemplate,
+  InputBoxTemplate, StaticPopupDialogs work. The ScrollBar "down" texture is a double arrow: rotate the "up" one.
+
+## UI rules
+
+Real controls (drop-downs, buttons), never click-to-cycle; long text in tooltips; show data age; colour the number to
+act on; confirmation popups for anything that changes shared data; English UI.
+
+## Architecture
+
+| File | Role |
+|---|---|
+| Data.lua | `WLG_DATA.contents` (generated). `WLG_DATA.bosses/raid` point at the current phase. |
+| Core.lua | version, specs, class usability (`W.CanUse`), item index, roles (`W.Role`), saved DB, per-phase lists (`W.UseContent`, `W.me` proxy), events, slash. |
+| Comm.lua | prefix `WLGoblins`, `W.PROTO`, chunking, token-bucket send queue, lockdown retry, reassembly, `W.Dispatch`. |
+| Sync.lua | roster, officer check, submissions (SUB/Q/ST/CLR), officer sync (HI/DIG/REC/TOMB), version check (OLD), phase picker (CONTENT), test reset (RESET). |
+| Phase.lua | phase snapshot, rankings/scores, late joiners, raids, awards, undo. |
+| UI.lua | main window, My lists, tabs, phase picker, Reset button, `W.ui` helpers. |
+| OfficerUI.lua | Raiders/Submissions tab (requests, waiting + starting points, in phase), Officer log. |
+| PhaseUI.lua | Phase tab (rankings, MS/OS, search, START RAID, officer manual give). |
+| Loot.lua | master loot panel, allocation, rolls, roll popup, award recording from CHAT_MSG_LOOT. |
+| LootUI.lua | Loot log tab, Undo. |
+| Dev.lua | `/wlg` slash commands incl. test tools (`dev`, `sim`). |
+
+Scores are kept in tenths (`s10`): `(start - (pos - 1)) * 10 + raids attended`. Main spec always beats off spec.
+Awarded players leave that item's ranking; others keep their scores.
+
+### Wire protocol (PROTO 2)
+
+Frame: `PROTO \t VERSION \t CMD \t MSGID \t PART \t PARTS \t DATA`. Every handler checks the sender's real guild rank
+(officer = rank index 0-1, raider = rank named "Raid"). Never trust a role claimed inside a payload.
+
+| Cmd | Channel | From | Data |
+|---|---|---|---|
+| SUB | whisper -> officers | raider | `cid@name~display~class~spec~t~ms ids~os ids` |
+| Q | whisper -> officers | raider | (empty) status request |
+| ST | whisper -> raider | officer | `phase~subT~clearT~pid~rev~auth~asked~cid~contentT` |
+| CLR | guild | officer | `name~t` |
+| HI / OLD | guild / whisper | anyone / officer | version |
+| DIG / REC / TOMB | whisper | officer <-> officer | `cid~cT@digest`, `cid@record`, `cid@name:t,...` |
+| CONTENT | guild | officer | `cid~t` (newest t wins) |
+| RESET | guild | officer | TEST ONLY: wipe every client |
+| PSNAP / PSYNC | guild or whisper | officer / anyone | snapshot `pid~t~by~rev~cid ^ P<rec~start> ^ R<raid> ^ A<award>` |
+| PADD / PDEL | guild | officer | `pid^rev^record~start` / `pid^rev^name` |
+| REQ / AUTH | whisper / guild | raider / officer | late-join request / `name~t` |
+| RAID | guild | officer | `pid^rev^t~by~names` (raids < 10 min apart: earliest kept) |
+| AWARD / UNDO | guild | officer | `pid^rev^id~t~item~name~list~s10~by~manual` / `pid^rev^id` |
+| ROLL | party/raid | officer (master looter) | `item~seconds~names` |
+
+When changing a payload format: bump `W.PROTO` in Comm.lua (old clients then ignore us; `OLD` still tells them to
+update) and `W.VERSION` in Core.lua + the .toc `## Version`.
+
+## Test tools (in game, local only)
+
+`/wlg dev officer` (officer screens on this client only), `/wlg dev unlock`, `/wlg dev resetphase`, `/wlg dev lootwin`
+(pretend loot window), `/wlg debug` (print traffic), `/wlg sim officer|raider|again|clear|phase|ask|letin|raid|award|reset`.
+Fake players never send anything to the real guild.
+
+## Test plan with a real officer (RFC)
+
+Both on the same version. Reset (test) -> Everyone; officer picks Phase 2: Ragefire Chasm; both make lists (same first
+item to force a tie) and send; officer starts the phase; party with master loot on the officer; START RAID; kill a boss,
+officer opens loot: Award / Start roll / Give to...; check Loot log on both. `/wlg debug` on both clients.
+
+## Before releasing to the guild
+
+- Remove the Reset (test) button and the RESET message, the RFC test phase, and gate or delete the `dev`/`sim` commands.
+- END PHASE (start the next raid tier's phase; spec item 9, deferred).
+- Distribution: GitHub releases installed with WowUp (no CurseForge). The repo must be PUBLIC for raiders' WowUp to
+  see it (a private repo needs a personal access token in every client). The outdated-client message says to update
+  with WowUp (or the zip from Discord).
+
+## Releases (WowUp)
+
+Repo: github.com/brunovieira7/warsong-loot-goblins (push details in `CLAUDE.local.md`).
+Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`: harness, then `tools/package.py --tag`, which fails unless
+tag, .toc `## Version` and `W.VERSION` agree, and builds `dist/WarsongLootGoblins-X.Y.Z-forever.zip` (one top-level
+`WarsongLootGoblins/` folder) + `release.json` (BigWigs format, flavor `forever`). WowUp's GitHub provider picks the
+asset by that flavor, or by the `-forever.zip` file name; it ignores drafts and prefers non-prerelease releases.

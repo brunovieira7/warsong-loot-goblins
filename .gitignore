@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.bak*
+.DS_Store
+Thumbs.db
+dist/
+deploy.local.txt
+CLAUDE.local.md
+docs/WOW_ADDON_KNOWLEDGE.md
