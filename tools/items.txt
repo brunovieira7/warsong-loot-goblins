@@ -1,5 +1,6 @@
 # boss|id|name|type|slot|flags   (x = not on Wowhead's guide; classes=... for tokens)
-@content|hyjal|Phase 1: Hyjal Summit|Hyjal Summit
+# @content|id|name|raid = one raid (instance). Officers bundle raids into named phases in game.
+@content|hyjal|Hyjal Summit|Hyjal Summit
 Bandalar|278202|Dreampiercer|Polearm|Two-Hand|
 Bandalar|278209|Bandalar's Grasp|Fist|One-Hand|
 Bandalar|18202|Eskhandar's Left Claw|Fist|Off Hand|
@@ -212,7 +213,79 @@ Trash|279515|Howling Peak Helm|Mail|Head|
 Trash|279516|Overgrowth Leggings|Mail|Legs|
 Trash|279517|Frost Giant Belt|Plate|Waist|
 Trash|279519|Gift of Cenarius|Misc|Misc|
-@content|rfc|Phase 2: Ragefire Chasm|Ragefire Chasm
+@content|ony|Onyxia's Lair|Onyxia's Lair
+Onyxia|17064|Shard of the Scale|Trinket|Trinket|
+Onyxia|17067|Ancient Cornerstone Grimoire|Frill|Held In Off-hand|
+Onyxia|17068|Deathbringer|Axe1H|One-Hand|
+Onyxia|17075|Vis'kag the Bloodletter|Sword1H|One-Hand|
+Onyxia|17078|Sapphiron Drape|Cloak|Back|
+Onyxia|18205|Eskhandar's Collar|Amulet|Neck|
+Onyxia|18813|Ring of Binding|Ring|Finger|
+Onyxia|228162|Deceit|Dagger|Main Hand|
+Onyxia|228165|Dragonslayer's Javelin|Thrown|Thrown|
+Onyxia|228166|Key to the Kingdom|Staff|Two-Hand|
+Onyxia|278548|Sash of the Broodmother|Cloth|Waist|
+Onyxia|278549|Bracers of Royal Authority|Plate|Wrist|
+Onyxia|278550|Regent's Veil|Cloak|Back|
+Onyxia|278551|Matron's Call|Mace1H|Main Hand|
+Onyxia|278552|Grips of Influence|Leather|Hands|
+Onyxia|278553|Prestor's Stride|Mail|Legs|
+Onyxia|279031|Corrupted Helm of the Warden|Token|Head|classes=HUNTER,MAGE,DRUID
+Onyxia|279032|Corrupted Helm of the Sentinel|Token|Head|classes=PALADIN,ROGUE,PRIEST
+Onyxia|279033|Corrupted Helm of the Harbinger|Token|Head|classes=WARRIOR,SHAMAN,WARLOCK
+Onyxia|279047|Black Court Bindings|Cloth|Wrist|
+@content|barrow|Barrow Deeps|Barrow Deeps
+Chillhowl|18204|Eskhandar's Pelt|Cloak|Back|
+Chillhowl|278555|Deepscar Knucklebreaker|Mace1H|One-Hand|
+Chillhowl|278607|Auroral Epaulets|Leather|Shoulder|
+Chillhowl|278611|Legguards of Bitter Cold|Mail|Legs|
+Chillhowl|278615|Crown of the Hollow Queen|Cloth|Head|
+Chillhowl|278616|Winterhide Cinch|Leather|Waist|
+Chillhowl|278656|Snowrunners|Mail|Feet|
+Chillhowl|278657|Deepwell Armguards|Plate|Wrist|
+Chillhowl|278666|Crystalstring Hornbow|Bow|Ranged|
+Chillhowl|279493|Chillhowl's Dominion|Plate|Hands|
+Khalith the Dreadspinner|278659|Webwoven Sash|Cloth|Waist|
+Khalith the Dreadspinner|278660|Twin Fang Mantle|Leather|Shoulder|
+Khalith the Dreadspinner|278664|Gallowsbough|Staff|Two-Hand|
+Khalith the Dreadspinner|278934|Dreadspun Legwraps|Cloth|Legs|
+Khalith the Dreadspinner|278935|Scarletfang Vest|Leather|Chest|
+Khalith the Dreadspinner|278936|Mask of the Dreadmother|Leather|Head|
+Khalith the Dreadspinner|278938|Venomclasp Gauntlets|Plate|Hands|
+Khalith the Dreadspinner|278939|The Hanging Thread|Trinket|Trinket|
+Khalith the Dreadspinner|278942|Gravesilk Mantle|Mail|Shoulder|
+Khalith the Dreadspinner|279496|Broodweaver's Sabatons|Plate|Feet|
+Amethrax|278614|Strataspike|Polearm|Two-Hand|
+Amethrax|278658|Crystalline Rampart|Shield|Off Hand|
+Amethrax|278662|Garb of Endless Gleam|Cloth|Chest|
+Amethrax|278663|Cabochon-Stitched Leggings|Leather|Legs|
+Amethrax|278914|Crystalheart Skullcap|Mail|Head|
+Amethrax|278918|Gemcutter's Grips|Mail|Hands|
+Amethrax|278919|Pulsewalker Boots|Mail|Feet|
+Amethrax|278920|Talusguard Legplates|Plate|Legs|
+Amethrax|278921|Ring of Violet Diamonds|Ring|Finger|
+Amethrax|279494|Vambraces of Echoing Stone|Mail|Wrist|
+Elder Tangleclaw|278668|The Tangleclaw|Fist|Main Hand|
+Elder Tangleclaw|278669|Blackmaw Chopper|Axe2H|Two-Hand|
+Elder Tangleclaw|278947|Hands of the Ancestors|Leather|Hands|
+Elder Tangleclaw|278958|Greatbear Legguards|Leather|Legs|
+Elder Tangleclaw|278959|Skyhowl Spaulder|Mail|Shoulder|
+Elder Tangleclaw|278960|Crown of the Blackmaw|Plate|Head|
+Elder Tangleclaw|278961|Earthshaker Sabatons|Plate|Feet|
+Elder Tangleclaw|278962|Omenfur Pelt|Cloak|Back|
+Elder Tangleclaw|278963|Totem of Elders|Totem|Relic|
+Elder Tangleclaw|279497|Warbelt of the Wildlord|Mail|Waist|
+Well of Sorrow|278661|Hexcalibur|Sword2H|Two-Hand|
+Well of Sorrow|278667|Sorrow's Reflection|Wand|Ranged|
+Well of Sorrow|278927|Purified Loop|Ring|Finger|
+Well of Sorrow|278928|Manaflow Bracers|Cloth|Wrist|
+Well of Sorrow|278929|Moonmist Mask|Leather|Head|
+Well of Sorrow|278930|Stillwater Striders|Leather|Feet|
+Well of Sorrow|278931|Breastplate of the Drowned Moon|Mail|Chest|
+Well of Sorrow|278932|Undertow Legplates|Plate|Legs|
+Well of Sorrow|278933|Riptide Pendant|Amulet|Neck|
+Well of Sorrow|279495|Leggings of Overwhelming Power|Cloth|Legs|
+@content|rfc|Ragefire Chasm (test)|Ragefire Chasm
 Oggleflint|272996|Trogg Scepter|Mace1H|Main Hand|
 Oggleflint|272999|Barbaric Crossbow|Crossbow|Ranged|
 Oggleflint|272998|Bone Knuckles|Fist|One-Hand|

@@ -76,6 +76,8 @@ function W.EncodeSnapshot(p)
     for _, name in ipairs(names) do parts[#parts + 1] = "P" .. encodePRec(p.recs[name]) end
     for _, r in ipairs(p.raids or {}) do parts[#parts + 1] = "R" .. encodeRaid(r) end
     for _, a in ipairs(p.awards or {}) do parts[#parts + 1] = "A" .. encodeAward(a) end
+    local def = W.contentById[p.cid or W.contentId]
+    if def and not def.builtin then parts[#parts + 1] = "D" .. W.EncodeDef(def) end
     return table.concat(parts, "^")
 end
 
@@ -96,6 +98,8 @@ function W.DecodeSnapshot(s)
         elseif kind == "A" then
             local a = decodeAward(body)
             if a then p.awards[#p.awards + 1] = a end
+        elseif kind == "D" then
+            p.def = W.DecodeDef(body)
         end
     end
     return p
@@ -118,6 +122,7 @@ function W.AdoptPhase(p, from)
     end
     p.raids, p.awards = p.raids or {}, p.awards or {}
     p.bonus = p.bonus or W.BONUS_DEFAULT
+    if p.def then W.LearnDef(p.def, from); p.def = nil end
     if p.cid and p.cid ~= W.contentId and W.contentById[p.cid] then
         W.db.content = p.cid
         W.db.contentT = math.max(W.db.contentT or 0, p.t)
@@ -424,7 +429,7 @@ function W.CanStartRaid()
     end
     local n = 0
     for _ in pairs(team) do n = n + 1 end
-    if n == 0 then return false, "Nobody in your group is on the raid team (guild rank \"Raid\" or officer)." end
+    if n == 0 then return false, "Nobody in your group is on the raid team (guild rank \"" .. W.RaiderRanksText() .. "\" or officer)." end
     return true, n
 end
 
@@ -469,6 +474,70 @@ function W.StartRaid()
     W.ApplyRaid(r, p.rev + 1, W.myName)
     W.Send("RAID", p.pid .. "^" .. p.rev .. "^" .. encodeRaid(r), "GUILD")
     return true
+end
+
+-- Attendance after the fact: an officer gives someone a raid they missed being counted for (or takes it back)
+--   RADD (guild, officer): pid^rev^raid t~raid by~name~1 (give) or 0 (take back)
+function W.ApplyRaidEdit(raidT, raidBy, name, add, rev, from)
+    local p = W.Phase()
+    if not p then return false end
+    for _, r in ipairs(p.raids) do
+        if r.t == raidT and r.by == raidBy then
+            r.who = r.who or {}
+            if (r.who[name] and true or false) == add then return false end
+            r.who[name] = add or nil
+            p.rev = math.max(p.rev, rev or 0)
+            W.InvalidateRankings()
+            local when = date("%d/%m %H:%M", raidT)
+            if name == W.myName then
+                W.Print(from .. (add and " gave you the raid of " or " took away your raid of ") .. when .. ".")
+            end
+            if W.MyRole() == "officer" then
+                W.OLog(string.format("%s %s %s %s the raid of %s.", from, add and "gave" or "took", name, add and "" or "out of", when):gsub("  ", " "))
+            end
+            redraw()
+            return true
+        end
+    end
+    return false
+end
+
+function W.EditRaid(raidT, raidBy, name, add)
+    local p = W.Phase()
+    if W.MyRole() ~= "officer" or not p then return false, "Only officers, during a phase." end
+    if not W.ApplyRaidEdit(raidT, raidBy, name, add, p.rev + 1, W.myName) then
+        return false, name .. (add and " already has that raid." or " wasn't in that raid.")
+    end
+    W.Send("RADD", p.pid .. "^" .. p.rev .. "^" .. table.concat({ raidT, raidBy, name, add and 1 or 0 }, "~"), "GUILD")
+    return true
+end
+
+H.RADD = function(data, from)
+    if not W.IsOfficer(from) then return end
+    local pid, rev, t, by, name, add = data:match("^([^%^]+)%^(%d+)%^(%d+)~([^~]+)~([^~]+)~([01])$")
+    local p = W.Phase()
+    if not pid or not p or p.pid ~= pid then return end
+    W.ApplyRaidEdit(tonumber(t), by, name, add == "1", tonumber(rev), from)
+end
+
+-- a typed character name -> our "First Last" key: the full name, or a first name only one guild member has
+function W.FindCharacter(text)
+    text = (text or ""):gsub("^%s+", ""):gsub("%s+$", ""):gsub("%-.*$", ""):gsub("%s+", " ")
+    if text == "" then return nil, "Type a character's name." end
+    local low = text:lower()
+    local names = {}
+    for name in pairs(W.roster) do names[name] = true end
+    local p = W.Phase()
+    if p then for name in pairs(p.recs) do names[name] = true end end
+    local firstMatches = {}
+    for name in pairs(names) do
+        if name:lower() == low then return name end
+        local first = name:match("^(%S+)")
+        if first and first:lower() == low then firstMatches[#firstMatches + 1] = name end
+    end
+    if #firstMatches == 1 then return firstMatches[1] end
+    if #firstMatches > 1 then table.sort(firstMatches); return nil, "Several characters are called that: " .. table.concat(firstMatches, ", ") .. ". Type the full name." end
+    return nil, "No guild member called " .. text .. "."
 end
 
 H.RAID = function(data, from)

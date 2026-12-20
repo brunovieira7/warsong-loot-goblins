@@ -2,7 +2,7 @@
 -- Frame: PROTO \t VERSION \t CMD \t MSGID \t PART \t PARTS \t DATA   (DATA split across parts)
 local W = WLG
 W.PREFIX = "WLGoblins"
-W.PROTO = 4
+W.PROTO = 5
 
 local SEP = "\t"
 local CHUNK = 200            -- data bytes per frame (frames must stay under 255)

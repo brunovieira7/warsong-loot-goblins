@@ -119,7 +119,7 @@ if StaticPopupDialogs then
     StaticPopupDialogs["WLG_GIVE"] = {
         text = "Log %s as given to %s?\n\nUse this for trades and fixes. It's recorded like a master loot award and everyone's lists update.",
         button1 = "Log it", button2 = "Cancel",
-        OnAccept = function(self, data) W.RecordAward(data.item, data.name, true) end,
+        OnAccept = function(self, data) W.AnnounceAward(W.RecordAward(data.item, data.name, true)) end,
         timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
     }
 end
@@ -168,7 +168,7 @@ local function openGive(anchor, item)
                 if StaticPopup_Show then
                     local dlg = StaticPopup_Show("WLG_GIVE", it and it.name or tostring(self.item), self.display)
                     if dlg then dlg.data = { item = self.item, name = self.name } end
-                else W.RecordAward(self.item, self.name, true) end
+                else W.AnnounceAward(W.RecordAward(self.item, self.name, true)) end
             end)
             giveMenu.buttons[i] = b
         end
@@ -344,7 +344,7 @@ function W.DrawPhase(show)
             hi = hi + 1
             local h = head(hi)
             h.boss = b.name
-            h.text:SetText(b.name)
+            h.text:SetText(W.BossLabel(b))
             h.count:SetText("(" .. #items .. ")")
             U.rotate(h.arrow, closed and (-math.pi / 2) or math.pi)
             h:ClearAllPoints(); h:SetPoint("TOPLEFT", 2, y); h:Show()

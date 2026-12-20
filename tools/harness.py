@@ -145,6 +145,11 @@ GiveMasterLoot = function(slot, i) table.insert(GIVES, { id = LOOT[slot], name =
 ROLLSOUT = {}
 RandomRoll = function(a, b) table.insert(ROLLSOUT, { a, b }) end
 UnitClass = function() return MYCLASS, MYCLASS end
+CHATOUT = {}
+SendChatMessage = function(msg, chan) table.insert(CHATOUT, { msg = msg, chan = chan }) end
+LEADER = false
+UnitIsGroupLeader = function() return LEADER end
+UnitIsGroupAssistant = function() return false end
 -- items (client data derived from the addon's own type field)
 local TYPEMAP = { Cloth = {4,1}, Leather = {4,2}, Mail = {4,3}, Plate = {4,4}, Shield = {4,6}, Libram = {4,7}, Idol = {4,8}, Totem = {4,9},
   Axe1H = {2,0}, Axe2H = {2,1}, Bow = {2,2}, Mace1H = {2,4}, Mace2H = {2,5}, Polearm = {2,6}, Sword1H = {2,7}, Staff = {2,10},
@@ -738,6 +743,33 @@ check(not ok and "that's this raid" in why, "second START RAID within 10 min ref
 O.lua.execute("WLG.Send('RAID', WLG.Phase().pid .. '^' .. WLG.Phase().rev .. '^' .. WLG.EncodeRaid({ t = GetServerTime() + 300, by = 'Zed Officer', who = { ['Ray Der'] = true } }), 'GUILD')")
 advance(2)
 check(len(lst(A.W.Phase().raids)) == 1, "duplicate raid within 10 minutes discarded")
+# attendance after the fact: Away Guy missed START RAID
+O.W.view = "att"; O.W.Redraw()
+ed = O.W.frame.attView.edit
+check(ed.__shown and ed.give.__enabled and ":" in ed.raid.__text, "attendance tab has the missed-attendance controls with the last raid")
+ed.name.SetText(ed.name, "away guy")
+ed.give.Click(ed.give)
+check(O.g.LASTPOPUP.which == "WLG_RADD" and "Give Away Guy the raid" in O.g.LASTPOPUP.a, "giving a raid asks for confirmation")
+O.g.StaticPopupDialogs["WLG_RADD"].OnAccept(None, O.g.LASTPOPUP.dlg.data); advance(2)
+check(all(c.W.RaidsAttended("Away Guy") == 1 for c in (O, A, B, C, D)) and any("gave you the raid" in x for x in D.prints()), "Away Guy got the raid everywhere (and was told)")
+check([e.sc for e in lst(A.W.Rankings("ms")[DAG]) if e.name == "Away Guy"] == [4510], "Away Guy's dagger score now 45.1")
+check(any("gave Away Guy the raid" in x.text for x in lst(O.W.ODB().olog)), "officer log: raid given")
+O.lua.execute("CHATOUT = {}")
+ed.name.SetText(ed.name, "Away")
+ed.take.Click(ed.take)
+O.g.StaticPopupDialogs["WLG_RADD"].OnAccept(None, O.g.LASTPOPUP.dlg.data); advance(2)
+check(all(c.W.RaidsAttended("Away Guy") == 0 for c in (O, A, B, C, D)), "taken away again (first name alone is enough)")
+nm, why = O.W.FindCharacter("Nobody Here")
+check(nm is None and "No guild member" in why, "unknown names refused")
+A.lua.execute("local p = WLG.Phase(); local r = p.raids[1]; WLG.Send('RADD', p.pid .. '^' .. p.rev .. '^' .. r.t .. '~' .. r.by .. '~Away Guy~1', 'GUILD')"); advance(2)
+check(O.W.RaidsAttended("Away Guy") == 0, "a raider can't give raids")
+# Options: announcements switch
+O.W.view = "opts"; O.W.Redraw()
+an = O.W.frame.optsView.announce
+check(an.__checked == True, "announce is on by default")
+an.SetChecked(an, False); an.Click(an)
+check(O.W.AnnounceOn() == False, "officer can turn announcements off")
+an.SetChecked(an, True); an.Click(an)
 
 # loot window: two daggers, the bracers, the cape nobody listed
 O.lua.execute(f"LOOT = {{ {DAG}, {DAG}, {BRA}, {CAPE} }}")
@@ -747,6 +779,17 @@ check(not A.W.lootPanel.__shown, "raider gets no master loot panel")
 O.lua.execute("WLG.lootEvents.__scripts.OnEvent(WLG.lootEvents, 'LOOT_OPENED')")
 lp = O.W.lootPanel
 check(lp.__shown, "master looter gets the panel")
+said = [(x.msg, x.chan) for x in lst(O.g.CHATOUT)]
+check(len(said) == 3 and all(ch == "PARTY" for _, ch in said), "loot announced: one line per item, party chat in a party: %s" % said)
+check("Searing Dagger" in said[0][0] and "x2" in said[0][0] and "Dorran Emberfist (MS 50.1); Lia Brook (MS 50.1)" in said[0][0], "dagger line: both winners: " + said[0][0])
+check("tie MS 49.1: Dorran Emberfist, Ray Der - roll" in said[1][0], "bracers line: the tie rolls: " + said[1][0])
+check("free (nobody here listed it)" in said[2][0], "cape line: free")
+O.lua.execute("WLG.lootEvents.__scripts.OnEvent(WLG.lootEvents, 'LOOT_OPENED')")
+check(len(lst(O.g.CHATOUT)) == 3, "reopening the same loot doesn't announce again")
+O.lua.execute("INRAID = true; LEADER = true; WLG.AnnounceLoot(true); INRAID = false; LEADER = false")
+check(lst(O.g.CHATOUT)[-1].chan == "RAID_WARNING", "raid leader announces in raid warning")
+check(len(lst(A.g.CHATOUT)) == 0, "raiders announce nothing")
+O.lua.execute("CHATOUT = {}")
 rows = [lp.rows[i] for i in range(1, 5)]
 check(rows[0].action == "award" and rows[0].target == "Dorran Emberfist" and rows[1].action == "award" and rows[1].target == "Lia Brook",
       "two daggers, two tied at the top: one each, no roll (D not in group): %s / %s" % (rows[0].target, rows[1].target))
@@ -768,6 +811,8 @@ def loot_msg(client_from, name_in_msg, item):
 loot_msg(O, "Dorran", DAG)
 O.lua.execute("WLG.lootEvents.__scripts.OnEvent(WLG.lootEvents, 'LOOT_SLOT_CLEARED')"); advance(2)
 check(all(len(lst(c.W.Phase().awards)) == 1 for c in (O, A, B, C, D)), "award recorded once and reached everyone (D too, via guild)")
+aw_said = [x.msg for x in lst(O.g.CHATOUT)]
+check(len(aw_said) == 1 and aw_said[0].startswith("Awarded: ") and "Searing Dagger" in aw_said[0] and "-> Dorran Emberfist (MS 50.1)" in aw_said[0], "award announced: %s" % aw_said)
 aw = A.W.Phase().awards[1]
 check(aw.name == "Dorran Emberfist" and aw.item == DAG and aw.list == "ms" and aw.base == 50 and aw.raids == 1 and A.W.AwardScore(aw) == 5010, "award saved apart: Dorran, MS 50 + 1 raid = 50.1")
 check(not any(e.name == "Dorran Emberfist" for e in lst(A.W.Rankings("ms")[DAG])), "winner leaves the dagger ranking")
@@ -965,6 +1010,68 @@ check(role(CO) == "raider", "test reset keeps the rank choice")
 O.W.Redraw(); hover_all(O, "officer options with ranks")
 errs = [x for x in sum((c.prints() for c in clients.values()), []) if "error" in x]
 check(not errs, "no errors printed (ranks): " + "; ".join(errs[:3]))
+
+###########################################################################
+# Part 8: phases the officers make (name + raids)
+###########################################################################
+clients.clear()
+O = clients["O"] = Client("Selwyn", "Marsh", "PALADIN", "Officer", 1)
+A = clients["A"] = Client("Dorran", "Emberfist", "SHAMAN", "Raid", 3)
+E = clients["E"] = Client("Late", "Officer", "MAGE", "Officer", 1, online=False)
+L = clients["L"] = Client("Late", "Comer", "MAGE", "Raid", 3, online=False)
+for c in (O, A): c.login()
+refresh_rosters(); advance(8)
+check({r.id for r in lst(O.g.WLG_DATA.contents)} == {"hyjal", "ony", "barrow", "rfc"}, "four raids in the data (Onyxia, Barrow Deeps added)")
+O.slash(""); O.W.Redraw()
+pk = O.W.frame.pick; pk.Click(pk)
+newb = [b for b in lst(O.W.frame.pickMenu.buttons) if b.__shown and not b.cid]
+check(len(newb) == 1 and "New phase" in newb[0].text.__text, "officer's phase menu has New phase...")
+newb[0].Click(newb[0])
+np_ = O.W.frame.newPhase
+check(np_.__shown, "New phase dialog opens")
+np_.create.Click(np_.create)
+check(np_.__shown and "name" in np_.err.__text, "no name: refused")
+np_.name.SetText(np_.name, "Tier 1")
+np_.create.Click(np_.create)
+check("at least one raid" in np_.err.__text, "no raid: refused")
+for c in lst(np_.checks):
+    if c.raid in ("ony", "hyjal"): c.SetChecked(c, True)
+np_.create.Click(np_.create)
+check(not np_.__shown and O.g.LASTPOPUP.which == "WLG_CONTENT" and O.g.LASTPOPUP.a == "Tier 1", "created; asks to switch the guild to it")
+tid = O.g.LASTPOPUP.dlg.data
+O.g.StaticPopupDialogs["WLG_CONTENT"].OnAccept(None, tid); advance(3)
+check(A.W.contentId == tid and A.W.ContentName() == "Tier 1" and O.W.contentId == tid, "everyone on Tier 1")
+check(A.W.Add("ms", 17064) and A.W.Add("ms", 278213) and not A.W.Add("ms", 14149) and not A.W.Add("ms", 278615), "Tier 1 lists take Onyxia + Hyjal items only")
+A.W.Add("os", 279032)
+A.slash(""); A.W.Redraw()
+heads = [h.text.__text for h in lst(A.W.frame.left.heads) if h.__shown]
+check(any("Onyxia" in h and "Onyxia's Lair" in h for h in heads) and any("Hyjal Summit" in h for h in heads), "boss headers name their raid: " + str(heads[:2]))
+check("Tier 1" in A.W.frame.left.header.__text, "left list titled with the phase name")
+A.slash("")
+ok, why = O.lua.eval("WLG.CreatePhaseDef('tier 1', { 'rfc' })")
+check(not ok and "already" in why, "duplicate names refused")
+ok, why = A.lua.eval("WLG.CreatePhaseDef('Mine', { 'rfc' })")
+check(not ok, "raiders can't make phases")
+A.lua.execute("WLG.Send('PDEF', 'p1~' .. (GetServerTime() + 5) .. '~Dorran Emberfist~Hack~rfc~0', 'GUILD')"); advance(2)
+check(O.W.contentById["p1"] is None, "a raider's PDEF is ignored")
+A.W.SendLists(); O.W.SendLists(); advance(5)
+O.W.StartPhase(); advance(6)
+check(A.W.Phase() is not None and A.W.Phase().cid == tid and len(lst(A.W.Rankings("ms")[17064])) == 1, "phase on Tier 1 ranks Onyxia items")
+csvt, csv = O.W.PhaseCSV()
+check("Tier 1" in csvt and "Shard of the Scale" in csv and "Onyxia" in csv, "CSV export covers the bundled raids")
+L.online = True; L.login(); refresh_rosters(); advance(10)
+check(L.W.contentId == tid and L.W.ContentName() == "Tier 1" and L.W.Phase() is not None, "a raider who was offline gets the new phase at login")
+E.online = True; E.login(); refresh_rosters(); advance(12)
+check(E.W.contentId == tid and E.W.contentById[tid] is not None and E.W.contentById[tid].name == "Tier 1", "an officer who was offline gets it too")
+ok, junk = O.lua.eval("WLG.CreatePhaseDef('Junk', { 'barrow' })"); advance(3)
+check(ok and E.W.contentById[junk] is not None and A.W.contentById[junk] is not None, "a new phase reaches everyone")
+ok, why = O.W.DeletePhaseDef(tid)
+check(not ok and "switch to another" in why, "can't delete the phase the guild is on")
+O.W.DeletePhaseDef(junk); advance(3)
+check(all(c.W.contentById[junk] is None for c in (O, A, E, L)), "deleted phase gone everywhere")
+O.W.Redraw(); hover_all(O, "officer on a bundled phase")
+errs = [x for x in sum((c.prints() for c in clients.values()), []) if "error" in x]
+check(not errs, "no errors printed (phases): " + "; ".join(errs[:3]))
 
 print("\n%d failures" % len(fails))
 sys.exit(1 if fails else 0)

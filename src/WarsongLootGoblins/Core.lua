@@ -2,7 +2,7 @@
 local ADDON = ...
 WLG = WLG or {}
 local W = WLG
-W.VERSION = "0.6.0"
+W.VERSION = "0.7.0"
 W.MAX_SCORE = 50
 
 -- this client exposes item info under C_Item; the old globals may be missing
@@ -102,22 +102,74 @@ end
 ---------------------------------------------------------------------------
 -- Item index
 ---------------------------------------------------------------------------
-W.items = {}      -- id -> item (with .boss), every phase
-W.contentById = {}
+-- WLG_DATA.contents are the raids (instances). A PHASE is a named bundle of raids that the officers make
+-- (W.contentById: built-in ones + db.defs, shared with PDEF). The guild is on one phase at a time (W.contentId).
+W.items = {}      -- id -> item (with .boss and .content = its raid id), every raid
+W.raidById = {}   -- raid id -> { id, name, raid, bosses, order }
+W.contentById = {}  -- phase id -> { id, name, raids = { raid ids }, t, by, builtin, deleted }
+W.BUILTIN_PHASES = {
+    { id = "hyjal", name = "Phase 1: Hyjal Summit", raids = { "hyjal" } },
+    { id = "rfc", name = "Ragefire Chasm (test)", raids = { "rfc" } },
+}
 function W.BuildIndex()
     wipe(W.items)
-    for _, ct in ipairs(WLG_DATA.contents) do
-        W.contentById[ct.id] = ct
+    for ri, ct in ipairs(WLG_DATA.contents) do
+        W.raidById[ct.id] = ct
+        ct.order = ri
         for bi, b in ipairs(ct.bosses) do
+            b.raidId = ct.id
             for _, it in ipairs(b.items) do it.boss = b.name; it.bossIndex = bi; it.content = ct.id; W.items[it.id] = it end
         end
     end
+    W.RebuildPhaseDefs()
+end
+
+-- the phases we know: built-in + the officers' own (deleted ones are kept in db.defs as tombstones)
+function W.RebuildPhaseDefs()
+    wipe(W.contentById)
+    for _, d in ipairs(W.BUILTIN_PHASES) do d.builtin, d.t, d.by = true, 0, ""; W.contentById[d.id] = d end
+    for id, d in pairs(W.db and W.db.defs or {}) do
+        if not d.deleted and not W.contentById[id] then W.contentById[id] = d end
+    end
+    for _, d in pairs(W.contentById) do
+        d.raidSet = {}
+        for _, r in ipairs(d.raids) do d.raidSet[r] = true end
+        table.sort(d.raids, function(a, b) return (W.raidById[a] and W.raidById[a].order or 99) < (W.raidById[b] and W.raidById[b].order or 99) end)
+    end
+end
+
+-- phases in menu order: built-in first, then the officers' by creation time
+function W.PhaseList()
+    local list = {}
+    for _, d in pairs(W.contentById) do list[#list + 1] = d end
+    table.sort(list, function(a, b)
+        if (a.builtin and 1 or 0) ~= (b.builtin and 1 or 0) then return a.builtin and true or false end
+        if a.t ~= b.t then return a.t < b.t end
+        return a.id < b.id
+    end)
+    return list
+end
+
+-- "Onyxia's Lair + Hyjal Summit"
+function W.RaidNames(d)
+    local names = {}
+    for _, r in ipairs(d and d.raids or {}) do names[#names + 1] = W.raidById[r] and W.raidById[r].name or r end
+    return table.concat(names, " + ")
 end
 
 -- is this item part of the phase we're on?
 function W.InContent(id)
     local it = W.items[id]
-    return it and it.content == W.contentId
+    local d = W.contentById[W.contentId]
+    return it and d and d.raidSet[it.content] or false
+end
+
+-- boss header text: with several raids in the phase, the raid's name too
+function W.BossLabel(b)
+    if W.multiRaid and b.raidId and W.raidById[b.raidId] then
+        return b.name .. "  |cff808080" .. W.raidById[b.raidId].name .. "|r"
+    end
+    return b.name
 end
 
 function W.ContentName(cid)
@@ -184,10 +236,12 @@ function W.InitDB()
     local db = WarsongLootGoblinsDB
     db.chars = db.chars or {}
     db.collapsed = db.collapsed or {}   -- boss name -> true when its loot is folded away
-    db.content = db.content or WLG_DATA.contents[1].id
+    db.defs = db.defs or {}             -- phase id -> phase made by an officer (see W.RebuildPhaseDefs)
+    W.db = db
+    W.RebuildPhaseDefs()
+    if not db.content or not W.contentById[db.content] then db.content = W.BUILTIN_PHASES[1].id end
     db.contentT = db.contentT or 0
     W.MigrateDB(db)
-    W.db = db
     local key = W.CharKey()
     local _, class = UnitClass("player")
     local c = db.chars[key] or {}
@@ -213,9 +267,16 @@ end
 -- switch the item lists, the window and my lists to a phase
 --   W.me.ms / W.me.os / W.me.submitted belong to the current phase; everything else (spec) to the character
 function W.UseContent(cid)
-    local ct = W.contentById[cid] or WLG_DATA.contents[1]
+    local ct = W.contentById[cid] or W.contentById[W.BUILTIN_PHASES[1].id]
     W.contentId = ct.id
-    WLG_DATA.raid, WLG_DATA.bosses = ct.raid, ct.bosses
+    -- the phase's raids, one after the other
+    local bosses = {}
+    for _, rid in ipairs(ct.raids) do
+        local raid = W.raidById[rid]
+        if raid then for _, b in ipairs(raid.bosses) do bosses[#bosses + 1] = b end end
+    end
+    WLG_DATA.raid, WLG_DATA.bosses = ct.name, bosses
+    W.multiRaid = #ct.raids > 1
     local c = W.char
     local L = c.lists[ct.id] or { ms = {}, os = {} }
     c.lists[ct.id] = L

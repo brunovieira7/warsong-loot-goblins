@@ -431,6 +431,133 @@ local function drawAttendance()
     att.child:SetHeight(math.max(10, -y + 10))
     att.header:SetText(p and string.format("Attendance  |cff9d9d9d%d raids this phase, +%s each.  Hover a player for the dates.|r",
         total, W.FormatScore(W.Bonus())) or "Attendance")
+    W.DrawRaidEdit(p)
+end
+
+---------------------------------------------------------------------------
+-- Attendance after the fact: [name] [raid v] Give raid / Take away (bottom of the Attendance tab)
+---------------------------------------------------------------------------
+local ed = CreateFrame("Frame", nil, content)
+ed:SetPoint("BOTTOMLEFT", 112, 10)
+ed:SetSize(FULL_W - 110, 28)
+ed:Hide()
+att.edit = ed
+ed.label = ed:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+ed.label:SetPoint("LEFT", 0, 0)
+ed.label:SetText("Missed attendance:")
+local edName = CreateFrame("EditBox", "WarsongLootGoblinsRaidEditName", ed, "InputBoxTemplate")
+edName:SetSize(160, 20)
+edName:SetPoint("LEFT", ed.label, "RIGHT", 12, 0)
+edName:SetAutoFocus(false)
+edName:SetMaxLetters(40)
+edName.hint = edName:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+edName.hint:SetPoint("LEFT", 2, 0)
+edName.hint:SetText("Character name")
+edName:SetScript("OnTextChanged", function(self) if (self:GetText() or "") == "" then self.hint:Show() else self.hint:Hide() end end)
+edName:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+edName:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+ed.name = edName
+local edRaid = CreateFrame("Button", nil, ed, "UIPanelButtonTemplate")
+edRaid:SetSize(150, 22)
+edRaid:SetPoint("LEFT", edName, "RIGHT", 8, 0)
+ed.raid = edRaid
+local edMenu = CreateFrame("Frame", nil, ed, BackdropTemplateMixin and "BackdropTemplate" or nil)
+edMenu:SetFrameStrata("DIALOG")
+edMenu:SetPoint("BOTTOMLEFT", edRaid, "TOPLEFT", 0, 2)
+edMenu:SetWidth(200)
+U.backdrop(edMenu, 0.98)
+edMenu:EnableMouse(true)
+edMenu:Hide()
+edMenu.buttons = {}
+ed.menu = edMenu
+local edGive = CreateFrame("Button", nil, ed, "UIPanelButtonTemplate")
+edGive:SetSize(90, 22)
+edGive:SetPoint("LEFT", edRaid, "RIGHT", 8, 0)
+edGive:SetText("Give raid")
+ed.give = edGive
+local edTake = CreateFrame("Button", nil, ed, "UIPanelButtonTemplate")
+edTake:SetSize(90, 22)
+edTake:SetPoint("LEFT", edGive, "RIGHT", 4, 0)
+edTake:SetText("Take away")
+ed.take = edTake
+ed.pick = false    -- the chosen raid { t, by }
+
+local function raidLabel(r) return date("%d/%m %H:%M", r.t) .. "  |cff9d9d9d" .. (r.by:match("^(%S+)") or r.by) .. "|r" end
+
+edRaid:SetScript("OnClick", function()
+    if edMenu:IsShown() then edMenu:Hide() return end
+    local p = W.Phase()
+    local raids = p and p.raids or {}
+    for i, r in ipairs(raids) do
+        local b = edMenu.buttons[i]
+        if not b then
+            b = CreateFrame("Button", nil, edMenu)
+            b:SetSize(190, 18)
+            b:SetPoint("TOPLEFT", 5, -5 - (i - 1) * 18)
+            b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+            b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+            b.text:SetPoint("LEFT", 6, 0)
+            b:SetScript("OnClick", function(self) ed.pick = self.raid; edMenu:Hide(); W.Redraw() end)
+            edMenu.buttons[i] = b
+        end
+        b.raid = r
+        b.text:SetText(raidLabel(r))
+        b:Show()
+    end
+    for i = #raids + 1, #edMenu.buttons do edMenu.buttons[i]:Hide() end
+    if #raids == 0 then return end
+    edMenu:SetHeight(10 + #raids * 18)
+    edMenu:Show()
+end)
+edRaid:SetScript("OnEnter", function(self) U.textTooltip(self, "Which raid", "The raid (START RAID) to give or take away.") end)
+edRaid:SetScript("OnLeave", U.hideTooltip)
+
+local function editRaid(add)
+    local r = ed.pick
+    if not r then W.Print("Pick a raid first.") return end
+    local name, why = W.FindCharacter(edName:GetText())
+    if not name then W.Print(why) return end
+    local has = r.who and r.who[name]
+    if add and has then W.Print(name .. " already has that raid.") return end
+    if not add and not has then W.Print(name .. " wasn't in that raid.") return end
+    local q = add and ("Give " .. name .. " the raid of " .. date("%d/%m %H:%M", r.t) .. "?\n\nThey get +" .. W.FormatScore(W.Bonus()) .. " on every item, like everyone who was there.")
+        or ("Take the raid of " .. date("%d/%m %H:%M", r.t) .. " away from " .. name .. "?\n\nThey lose its +" .. W.FormatScore(W.Bonus()) .. " on every item.")
+    if StaticPopup_Show then
+        local dlg = StaticPopup_Show("WLG_RADD", q)
+        if dlg then dlg.data = { t = r.t, by = r.by, name = name, add = add } end
+    else
+        W.EditRaid(r.t, r.by, name, add)
+    end
+end
+edGive:SetScript("OnClick", function() editRaid(true) end)
+edTake:SetScript("OnClick", function() editRaid(false) end)
+edGive:SetScript("OnEnter", function(self) U.textTooltip(self, "Give raid", "Counts the raid for this character, as if they'd been in the group at START RAID (for example: they were in the raid but not in your group yet).") end)
+edGive:SetScript("OnLeave", U.hideTooltip)
+edTake:SetScript("OnEnter", function(self) U.textTooltip(self, "Take away", "Stops counting the raid for this character (a mistake).") end)
+edTake:SetScript("OnLeave", U.hideTooltip)
+
+if StaticPopupDialogs then
+    StaticPopupDialogs["WLG_RADD"] = {
+        text = "%s",
+        button1 = "Yes", button2 = "Cancel",
+        OnAccept = function(self, d)
+            local ok, why = W.EditRaid(d.t, d.by, d.name, d.add)
+            if not ok and why then W.Print(why) end
+        end,
+        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+    }
+end
+
+function W.DrawRaidEdit(p)
+    local raids = p and p.raids or {}
+    ed:SetShown(p ~= nil and att:IsShown())
+    if not p then return end
+    -- keep the chosen raid if it still exists, else the latest
+    local keep
+    for _, r in ipairs(raids) do if ed.pick and r.t == ed.pick.t and r.by == ed.pick.by then keep = r end end
+    ed.pick = keep or raids[#raids] or false
+    edRaid:SetText(ed.pick and date("%d/%m %H:%M", ed.pick.t) or "No raids yet")
+    if ed.pick then edRaid:Enable(); edGive:Enable(); edTake:Enable() else edRaid:Disable(); edGive:Disable(); edTake:Disable() end
 end
 
 ---------------------------------------------------------------------------
@@ -456,6 +583,21 @@ opts.bonusInfo = opts:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 opts.bonusInfo:SetPoint("TOPLEFT", opts.bonusLabel, "BOTTOMLEFT", 0, -12)
 opts.bonusInfo:SetWidth(FULL_W - 40)
 opts.bonusInfo:SetJustifyH("LEFT")
+-- announcements (master looter): what dropped and who's next, and each award
+local ann = CreateFrame("CheckButton", nil, opts, "UICheckButtonTemplate")
+ann:SetSize(24, 24)
+ann:SetPoint("TOPLEFT", 12, -84)
+ann.label = opts:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+ann.label:SetPoint("LEFT", ann, "RIGHT", 2, 1)
+ann.label:SetText("Announce loot and awards when I'm the master looter  |cff9d9d9d(raid warning)|r")
+ann:SetScript("OnClick", function(self) W.db.announce = self:GetChecked() and true or false end)
+ann:SetScript("OnEnter", function(self)
+    U.textTooltip(self, "Announce loot and awards", "When you open a boss's loot as master looter: one raid warning per item with who is next in line " ..
+        "(or the tie that has to roll). After each award: who got it and their score. Raid warning when you lead or assist the raid, " ..
+        "else raid or party chat. This setting is yours only.")
+end)
+ann:SetScript("OnLeave", U.hideTooltip)
+opts.announce = ann
 
 local bonusMenu = CreateFrame("Frame", nil, bonusBtn, BackdropTemplateMixin and "BackdropTemplate" or nil)
 bonusMenu:SetFrameStrata("DIALOG")
@@ -684,6 +826,7 @@ end
 
 local function drawOptions()
     local p = W.Phase()
+    ann:SetChecked(W.AnnounceOn and W.AnnounceOn() or false)
     bonusBtn:SetText("+" .. W.FormatScore(W.Bonus()))
     if p then
         opts.bonusInfo:SetText(string.format("Shared by the whole guild for this phase.  |cff9d9d9dSet %s by %s.|r",
@@ -718,6 +861,7 @@ function W.DrawOfficer(view)
     if view ~= "subs" then startMenu:Hide() end
     logv:SetShown(view == "log")
     att:SetShown(view == "att")
+    if view ~= "att" then ed:Hide(); edMenu:Hide() end
     opts:SetShown(view == "opts")
     if view ~= "opts" then bonusMenu:Hide(); for _, m in ipairs(opts.rankMenus) do m:Hide() end end
     if view == "subs" then drawSubs() elseif view == "log" then drawLog()

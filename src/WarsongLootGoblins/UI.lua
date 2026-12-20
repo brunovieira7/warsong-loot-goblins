@@ -330,7 +330,7 @@ local function drawLeft()
             hi = hi + 1
             local h = leftHead(hi)
             h.boss = b.name
-            h.text:SetText(b.name)
+            h.text:SetText(W.BossLabel(b))
             h.count:SetText("(" .. #avail .. ")")
             rotate(h.arrow, closed and ROT_RIGHT or ROT_DOWN)
             h:ClearAllPoints()
@@ -617,33 +617,146 @@ local function choose(cid)
 end
 W.ChooseContent = choose
 
+-- one row per phase (+ an X for the officers' own), then "New phase..."
+local function pickRow(i)
+    local b = pickMenu.buttons[i]
+    if b then return b end
+    b = CreateFrame("Button", nil, pickMenu)
+    b:SetSize(270, 18)
+    b:SetPoint("TOPLEFT", 5, -5 - (i - 1) * 18)
+    b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    b.text:SetPoint("LEFT", 6, 0)
+    b:SetScript("OnClick", function(self)
+        if self.cid then choose(self.cid) else pickMenu:Hide(); W.OpenNewPhase() end
+    end)
+    b:SetScript("OnEnter", function(self)
+        local d = self.cid and W.contentById[self.cid]
+        if d then textTooltip(self, d.name, "Raids: " .. W.RaidNames(d) .. (d.builtin and "" or ("\nMade by " .. d.by .. ", " .. date("%d/%m %H:%M", d.t) .. ".")))
+        else textTooltip(self, "New phase", "Name a phase and pick its raids (for example Onyxia's Lair + Hyjal Summit). Raiders then make one list for all of them.") end
+    end)
+    b:SetScript("OnLeave", hideTooltip)
+    b.del = CreateFrame("Button", nil, b)
+    b.del:SetSize(16, 16)
+    b.del:SetPoint("RIGHT", -2, 0)
+    b.del:SetNormalTexture("Interface\\Buttons\\UI-Panel-MinimizeButton-Up")
+    b.del:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+    b.del:SetScript("OnClick", function()
+        pickMenu:Hide()
+        if StaticPopup_Show then
+            local dlg = StaticPopup_Show("WLG_DELPHASE", W.ContentName(b.cid))
+            if dlg then dlg.data = b.cid end
+        else W.DeletePhaseDef(b.cid) end
+    end)
+    b.del:SetScript("OnEnter", function(self) textTooltip(self, "Delete this phase", "Removes it from every officer's menu. Lists players made for it stay on their computers.") end)
+    b.del:SetScript("OnLeave", hideTooltip)
+    pickMenu.buttons[i] = b
+    return b
+end
+
 pick:SetScript("OnClick", function()
     if pickMenu:IsShown() then pickMenu:Hide() return end
-    for i, ct in ipairs(WLG_DATA.contents) do
-        local b = pickMenu.buttons[i]
-        if not b then
-            b = CreateFrame("Button", nil, pickMenu)
-            b:SetSize(220, 18)
-            b:SetPoint("TOPLEFT", 5, -5 - (i - 1) * 18)
-            b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-            b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-            b.text:SetPoint("LEFT", 6, 0)
-            b:SetScript("OnClick", function(self) choose(self.cid) end)
-            pickMenu.buttons[i] = b
-        end
-        b.cid = ct.id
-        b.text:SetText(ct.id == W.contentId and ("|cff00ff00" .. ct.name .. "|r") or ct.name)
+    local list = W.PhaseList()
+    for i, d in ipairs(list) do
+        local b = pickRow(i)
+        b.cid = d.id
+        b.text:SetText((d.id == W.contentId and ("|cff00ff00" .. d.name .. "|r") or d.name) .. "  |cff808080" .. W.RaidNames(d) .. "|r")
+        b.del:SetShown(not d.builtin and d.id ~= W.contentId)
         b:Show()
     end
-    pickMenu:SetSize(230, 10 + #WLG_DATA.contents * 18)
+    local nb = pickRow(#list + 1)
+    nb.cid = false
+    nb.text:SetText("|cffffd100+ New phase...|r")
+    nb.del:Hide()
+    nb:Show()
+    for i = #list + 2, #pickMenu.buttons do pickMenu.buttons[i]:Hide() end
+    pickMenu:SetSize(280, 10 + (#list + 1) * 18)
     pickMenu:Show()
 end)
-pick:SetScript("OnEnter", function(self)
-    local ok, why = W.CanSetContent()
-    textTooltip(self, "Phase: " .. W.ContentName(), ok and "Choose which raid the guild's lists are for. Everyone's addon follows."
-        or (W.MyRole() == "officer" and why or "The officers choose the phase."))
+
+if StaticPopupDialogs then
+    StaticPopupDialogs["WLG_DELPHASE"] = {
+        text = "Delete the phase %s?\n\nIt disappears from every officer's menu.",
+        button1 = "Delete", button2 = "Cancel",
+        OnAccept = function(self, data) local ok, why = W.DeletePhaseDef(data); if not ok and why then W.Print(why) end end,
+        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+    }
+end
+
+---------------------------------------------------------------------------
+-- New phase: a name and its raids (officers)
+---------------------------------------------------------------------------
+local np = CreateFrame("Frame", "WarsongLootGoblinsNewPhase", f, BackdropTemplateMixin and "BackdropTemplate" or nil)
+np:SetSize(360, 120 + #WLG_DATA.contents * 24)
+np:SetPoint("TOP", f, "TOP", 0, -70)
+np:SetFrameStrata("DIALOG")
+np:EnableMouse(true)
+backdrop(np, 0.98)
+np:Hide()
+f.newPhase = np
+np.title = np:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+np.title:SetPoint("TOPLEFT", 14, -12)
+np.title:SetText("New phase")
+np.nameLabel = np:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+np.nameLabel:SetPoint("TOPLEFT", 16, -40)
+np.nameLabel:SetText("Name:")
+local npName = CreateFrame("EditBox", "WarsongLootGoblinsNewPhaseName", np, "InputBoxTemplate")
+npName:SetSize(240, 20)
+npName:SetPoint("LEFT", np.nameLabel, "RIGHT", 12, 0)
+npName:SetAutoFocus(false)
+npName:SetMaxLetters(40)
+npName:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+npName:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+np.name = npName
+np.raidsLabel = np:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+np.raidsLabel:SetPoint("TOPLEFT", 16, -70)
+np.raidsLabel:SetText("Raids in it:")
+np.checks = {}
+for i, ct in ipairs(WLG_DATA.contents) do
+    local c = CreateFrame("CheckButton", nil, np, "UICheckButtonTemplate")
+    c:SetSize(24, 24)
+    c:SetPoint("TOPLEFT", 90, -64 - (i - 1) * 24)
+    c.label = np:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    c.label:SetPoint("LEFT", c, "RIGHT", 2, 0)
+    local n = 0
+    for _, b in ipairs(ct.bosses) do n = n + #b.items end
+    c.label:SetText(ct.name .. "  |cff808080" .. #ct.bosses .. " bosses, " .. n .. " items|r")
+    c.raid = ct.id
+    np.checks[i] = c
+end
+np.err = np:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+np.err:SetPoint("BOTTOMLEFT", 16, 44)
+np.err:SetWidth(330)
+np.err:SetJustifyH("LEFT")
+local npCreate = CreateFrame("Button", nil, np, "UIPanelButtonTemplate")
+npCreate:SetSize(110, 22)
+npCreate:SetPoint("BOTTOMRIGHT", -14, 12)
+npCreate:SetText("Create")
+local npCancel = CreateFrame("Button", nil, np, "UIPanelButtonTemplate")
+npCancel:SetSize(80, 22)
+npCancel:SetPoint("RIGHT", npCreate, "LEFT", -6, 0)
+npCancel:SetText("Cancel")
+npCancel:SetScript("OnClick", function() np:Hide() end)
+np.create = npCreate
+npCreate:SetScript("OnClick", function()
+    local raids = {}
+    for _, c in ipairs(np.checks) do if c:GetChecked() then raids[#raids + 1] = c.raid end end
+    local ok, res = W.CreatePhaseDef(npName:GetText(), raids)
+    if not ok then np.err:SetText("|cffff6060" .. tostring(res) .. "|r") return end
+    np:Hide()
+    W.Print("Made the phase |cffffff00" .. W.ContentName(res) .. "|r.")
+    if W.CanSetContent() then choose(res) end
+    W.Redraw()
 end)
-pick:SetScript("OnLeave", hideTooltip)
+
+function W.OpenNewPhase()
+    if W.MyRole() ~= "officer" then return end
+    npName:SetText("")
+    for _, c in ipairs(np.checks) do c:SetChecked(false) end
+    np.err:SetText("|cff9d9d9dRaiders on this phase make one list with the loot of all its raids.|r")
+    np:Show()
+    npName:SetFocus()
+end
 
 function W.DrawContentPicker(officer)
     pick:SetText(W.ContentName() .. (officer and "  v" or ""))
@@ -893,7 +1006,7 @@ function W.Toggle()
     end
 end
 
-f:SetScript("OnHide", function() specMenu:Hide() end)
+f:SetScript("OnHide", function() specMenu:Hide(); np:Hide() end)
 
 function W.OnReady()
     W.Print(W.VERSION .. " loaded. Type |cffffff00/wlg|r to open.")

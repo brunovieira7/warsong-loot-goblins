@@ -241,7 +241,7 @@ function W.GiveTo(slot, item, name)
     if W.fakeLoot then
         local e = W.fakeLoot[slot]
         if e then e.gone = true end
-        W.RecordAward(item, name, false)
+        W.AnnounceAward(W.RecordAward(item, name, false))
         W.RedrawLoot()
         return true
     end
@@ -285,7 +285,7 @@ function W.OnLootMessage(msg)
     local present = W.Present()
     local name = resolve(who, present) or (pending[item] and pending[item].name) or W.NameKey(who)
     pending[item] = nil
-    W.RecordAward(item, name, false)
+    W.AnnounceAward(W.RecordAward(item, name, false))
     if W.RedrawLoot then W.RedrawLoot() end
 end
 
@@ -479,6 +479,95 @@ function W.ShowLootPanel()
     end
     panel:Show()
     W.RedrawLoot()
+    W.AnnounceLoot()
+end
+
+---------------------------------------------------------------------------
+-- Announcements (master looter): what dropped and who's next in line, and each award.
+-- Raid warning when we lead or assist a raid, else raid / party chat. Officers can turn it off in Options.
+---------------------------------------------------------------------------
+function W.AnnounceOn() return W.db.announce ~= false end
+
+function W.AnnounceChannel()
+    if IsInRaid and IsInRaid() then
+        local lead = (UnitIsGroupLeader and UnitIsGroupLeader("player")) or (UnitIsGroupAssistant and UnitIsGroupAssistant("player"))
+        return lead and "RAID_WARNING" or "RAID"
+    end
+    if IsInGroup and IsInGroup() then return "PARTY" end
+    return nil
+end
+
+local function say(msg)
+    if #msg > 250 then msg = msg:sub(1, 247) .. "..." end
+    local chan = not W.fakeLoot and W.AnnounceChannel()
+    if chan and SendChatMessage then
+        local ok, err = pcall(SendChatMessage, msg, chan)
+        if not ok then W.Debug("announce: " .. tostring(err)) end
+    else
+        W.Print("|cff9d9d9d[announce]|r " .. msg)      -- solo test: only to me
+    end
+end
+W.Say = say
+
+-- the item's link (falls back to its name in brackets)
+local function linkOf(item, slot)
+    if slot and not W.fakeLoot and GetLootSlotLink then
+        local ok, link = pcall(GetLootSlotLink, slot)
+        if ok and type(link) == "string" and not W.IsSecret(link) then return link end
+    end
+    if W.GetItemInfo then
+        local ok, _, link = pcall(W.GetItemInfo, item)
+        if ok and type(link) == "string" then return link end
+    end
+    local it = W.items[item]
+    return "[" .. (it and it.name or item) .. "]"
+end
+W.ItemLinkOf = linkOf
+
+local function listTag(list, sc) return (list == "ms" and "MS " or "OS ") .. W.FormatScore(sc) end
+
+-- one line per item in the loot window, said once per loot window (the same items again within 10 minutes: quiet)
+local announced = { sig = nil, t = 0 }
+function W.AnnounceLoot(force)
+    if not W.AnnounceOn() then return end
+    local slots = W.LootSlots()
+    if #slots == 0 then return end
+    local present = W.Present()
+    local copies, firstSlot, order = {}, {}, {}
+    for _, s in ipairs(slots) do
+        if not copies[s.item] then order[#order + 1] = s.item; firstSlot[s.item] = s.slot end
+        copies[s.item] = (copies[s.item] or 0) + 1
+    end
+    local sigParts = {}
+    for _, item in ipairs(order) do sigParts[#sigParts + 1] = item .. "x" .. copies[item] end
+    local sig = table.concat(sigParts, ",")
+    if not force and announced.sig == sig and GetTime() - announced.t < 600 then return end
+    announced.sig, announced.t = sig, GetTime()
+    for _, item in ipairs(order) do
+        local parts, ties = {}, {}
+        for _, a in ipairs(W.Allocate(item, copies[item], present)) do
+            if a.kind == "win" then
+                parts[#parts + 1] = a.who.display .. " (" .. listTag(a.list, a.sc) .. ")"
+            elseif a.kind == "tie" and not ties[a.tie] then
+                ties[a.tie] = true
+                local names = {}
+                for _, e in ipairs(a.tie) do names[#names + 1] = e.display end
+                parts[#parts + 1] = "tie " .. listTag(a.list, a.sc) .. ": " .. table.concat(names, ", ") .. " - roll"
+            elseif a.kind == "none" then
+                parts[#parts + 1] = "free (nobody here listed it)"
+            end
+        end
+        local n = copies[item] > 1 and (" x" .. copies[item]) or ""
+        say(linkOf(item, firstSlot[item]) .. n .. " -> " .. table.concat(parts, "; "))
+    end
+end
+
+-- after an award is recorded on the master looter
+function W.AnnounceAward(a)
+    if not W.AnnounceOn() or not a then return end
+    if not (W.fakeLoot or W.AnnounceChannel()) then return end
+    local how = a.list == "free" and "not on anyone's list" or listTag(a.list, W.AwardScore(a))
+    say("Awarded: " .. linkOf(a.item) .. " -> " .. a.name .. " (" .. how .. ")")
 end
 
 ---------------------------------------------------------------------------

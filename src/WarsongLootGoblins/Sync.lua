@@ -377,7 +377,7 @@ function W.StatusFor(name)
     return table.concat({ p and "PHASE" or "LOCK", s and s.t or 0, db.clears[name] or 0,
         p and p.pid or "0", p and p.rev or 0,
         (db.auth and db.auth[name]) and 1 or 0, (db.requests and db.requests[name]) and 1 or 0,
-        W.contentId, W.db.contentT or 0 }, "~")
+        W.contentId, W.db.contentT or 0 }, "~") .. "@" .. W.EncodeDef(W.contentById[W.contentId])
 end
 local statusFor = W.StatusFor
 
@@ -482,6 +482,8 @@ end
 -- officer -> player: phase ~ my submission time (0 = none) ~ my last clear time (0 = none)
 H.ST = function(data, from)
     if not W.IsOfficer(from) then return end
+    local head, def = data:match("^([^@]*)@(.*)$")
+    if head then data = head; W.LearnDef(W.DecodeDef(def), from) end
     local phase, st, ct, pid, rev, auth, asked, cid, cT = data:match("^(%u+)~(%d+)~(%d+)~([^~]*)~(%d+)~(%d)~(%d)~(%w+)~(%d+)$")
     if not phase then return end
     -- follow the officers' phase choice first, so the rest applies to the right lists
@@ -588,11 +590,87 @@ function W.CanSetContent()
     return true
 end
 
+---------------------------------------------------------------------------
+-- Phases the officers make: a name + the raids in it
+--   PDEF (guild, officer): id~t~by~name~raid,raid~deleted(0/1)   newest t wins per id
+---------------------------------------------------------------------------
+function W.EncodeDef(d)
+    if not d then return "" end
+    return table.concat({ d.id, d.t or 0, d.by or "", d.name, table.concat(d.raids, ","), d.deleted and 1 or 0 }, "~")
+end
+function W.DecodeDef(s)
+    local id, t, by, name, raids, del = (s or ""):match("^(%w+)~(%d+)~([^~]*)~([^~]+)~([%w,]*)~([01])$")
+    if not id then return nil end
+    local d = { id = id, t = tonumber(t), by = by, name = name, raids = {}, deleted = del == "1" or nil }
+    for r in raids:gmatch("%w+") do if W.raidById[r] then d.raids[#d.raids + 1] = r end end
+    if #d.raids == 0 and not d.deleted then return nil end
+    return d
+end
+
+-- remember a phase another officer made (built-in ones never change)
+function W.LearnDef(d, from)
+    if not d then return false end
+    for _, b in ipairs(W.BUILTIN_PHASES) do if b.id == d.id then return false end end
+    local ex = W.db.defs[d.id]
+    if ex and ex.t >= d.t then return false end
+    if d.deleted and d.id == W.contentId then return false end   -- never pull the phase we're on away
+    W.db.defs[d.id] = d
+    W.RebuildPhaseDefs()
+    if W.RequestRedraw then W.RequestRedraw() end
+    return true
+end
+
+-- a phase name we can send and show
+function W.CleanPhaseName(name)
+    name = (name or ""):gsub("[~,%^@\t|\n]", ""):gsub("^%s+", ""):gsub("%s+$", "")
+    return name
+end
+
+function W.CreatePhaseDef(name, raids)
+    if W.MyRole() ~= "officer" then return false, "Only officers make phases." end
+    name = W.CleanPhaseName(name)
+    if name == "" then return false, "Give the phase a name." end
+    if #name > 40 then return false, "Keep the name under 40 letters." end
+    local list, seen = {}, {}
+    for _, r in ipairs(raids or {}) do if W.raidById[r] and not seen[r] then list[#list + 1] = r; seen[r] = true end end
+    if #list == 0 then return false, "Pick at least one raid." end
+    for _, d in pairs(W.contentById) do
+        if d.name:lower() == name:lower() then return false, "There's already a phase called " .. d.name .. "." end
+    end
+    local t = now()
+    local hash = 0
+    for i = 1, #W.myName do hash = (hash * 31 + W.myName:byte(i)) % 1000 end
+    local d = { id = "p" .. t .. hash, t = t, by = W.myName, name = name, raids = list }
+    W.LearnDef(d, W.myName)
+    W.Send("PDEF", W.EncodeDef(d), "GUILD")
+    W.OLog(string.format("%s made the phase %s (%s).", W.myName, name, W.RaidNames(d)))
+    return true, d.id
+end
+
+function W.DeletePhaseDef(id)
+    local d = W.db.defs[id]
+    if W.MyRole() ~= "officer" or not d or d.deleted then return false end
+    if id == W.contentId then return false, "The guild is on this phase: switch to another one first." end
+    local gone = { id = id, t = math.max(now(), d.t + 1), by = W.myName, name = d.name, raids = d.raids, deleted = true }
+    W.LearnDef(gone, W.myName)
+    W.Send("PDEF", W.EncodeDef(gone), "GUILD")
+    W.OLog(string.format("%s deleted the phase %s.", W.myName, d.name))
+    return true
+end
+
+H.PDEF = function(data, from)
+    if not W.IsOfficer(from) then return end
+    local d = W.DecodeDef(data)
+    if d and W.LearnDef(d, from) and W.MyRole() == "officer" then
+        W.OLog(string.format("%s %s the phase %s (%s).", from, d.deleted and "deleted" or "made", d.name, W.RaidNames(d)))
+    end
+end
+
 function W.SetContent(cid)
     if not W.CanSetContent() or not W.contentById[cid] or cid == W.contentId then return false end
     local t = math.max(now(), (W.db.contentT or 0) + 1)
     W.ApplyContent(cid, t, W.myName)
-    W.Send("CONTENT", cid .. "~" .. t, "GUILD")
+    W.Send("CONTENT", t .. "@" .. W.EncodeDef(W.contentById[cid]), "GUILD")
     return true
 end
 
@@ -618,8 +696,12 @@ end
 
 H.CONTENT = function(data, from)
     if not W.IsOfficer(from) then return end
-    local cid, t = data:match("^(%w+)~(%d+)$")
-    if cid then W.ApplyContent(cid, tonumber(t), from) end
+    local t, def = data:match("^(%d+)@(.*)$")
+    if not t then return end
+    local d = W.DecodeDef(def)
+    if not d then return end
+    W.LearnDef(d, from)
+    W.ApplyContent(d.id, tonumber(t), from)
 end
 
 ---------------------------------------------------------------------------
@@ -681,7 +763,13 @@ function W.Digest()
     return table.concat(s, ",") .. ";" .. table.concat(c, ",") .. ";" .. table.concat(p, ",")
 end
 
-function W.SendDigest(to) W.Send("DIG", W.contentId .. "~" .. (W.db.contentT or 0) .. "@" .. W.Digest(), "WHISPER", to) end
+-- DIG: cid~cT@subs;clears;starts@phases (every phase an officer made, deleted ones too, joined by ^)
+function W.SendDigest(to)
+    local defs = {}
+    for _, d in pairs(W.db.defs) do defs[#defs + 1] = W.EncodeDef(d) end
+    table.sort(defs)
+    W.Send("DIG", W.contentId .. "~" .. (W.db.contentT or 0) .. "@" .. W.Digest() .. "@" .. table.concat(defs, "^"), "WHISPER", to)
+end
 
 local function parsePairs(s)
     local t = {}
@@ -692,8 +780,9 @@ end
 local repliedTo = {}
 H.DIG = function(data, from)
     if W.MyRole() ~= "officer" or not W.IsOfficer(from) then return end
-    local cid, cT, rest = data:match("^(%w+)~(%d+)@(.*)$")
+    local cid, cT, rest, defs = data:match("^(%w+)~(%d+)@([^@]*)@?(.*)$")
     if not cid then return end
+    for part in (defs or ""):gmatch("[^%^]+") do W.LearnDef(W.DecodeDef(part), from) end
     if cid ~= W.contentId then
         if tonumber(cT) > (W.db.contentT or 0) then W.ApplyContent(cid, tonumber(cT), from) else return end
     end

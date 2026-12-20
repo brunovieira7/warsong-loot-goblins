@@ -108,3 +108,18 @@ thats the description of what we need to do. keep it. tell me if you have any qu
   waiting row, shared between officers (db.starts, STP, third digest part) and used by START PHASE / Add to phase;
   CSV export window (Phase: every ranking line, both lists; Attendance: one column per raid). Harness 236 checks.
 
+## Decisions round 5 (2026-12-20)
+- A phase is no longer one raid: officers make a phase (a name + the raids in it, e.g. Onyxia + Hyjal), then switch
+  the guild to it; raiders make one list for all its raids. Raids available: Hyjal Summit, Onyxia's Lair, Barrow Deeps
+  (+ Ragefire Chasm for tests).
+- Master looter announces each drop (who is next in line / the tie) and each award in raid warning.
+- Officers can give a raid to someone after the fact (by character name).
+
+- 2026-12-20 v0.7.0 (PROTO 5): Onyxia's Lair (20 items, LootGuard + Wowhead Forever tooltips) and Barrow Deeps (5 open
+  bosses, 50 items; the bosses behind the Watchers door aren't listed anywhere yet) in items.txt. Phases made by
+  officers (db.defs, PDEF; the definition rides in CONTENT, ST, DIG and the snapshot so late logins catch up; built-in
+  Phase 1: Hyjal Summit and Ragefire Chasm (test) kept; delete except the current one); boss headers name their raid
+  when a phase has several. Announcements (one line per item, once per loot window; "Awarded: ..." after each award,
+  manual gives too; Options switch, per client). Missed attendance (RADD, name lookup by full or unique first name,
+  give / take away). Harness 276 checks.
+
