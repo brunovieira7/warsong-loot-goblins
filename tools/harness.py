@@ -4,7 +4,7 @@ import sys, os, math
 from lupa import LuaRuntime
 
 ADDON = sys.argv[1]
-FILES = [l.strip() for l in open(os.path.join(ADDON, "WarsongLootGoblins.toc"), encoding="utf-8") if l.strip().endswith(".lua")]
+FILES = [l.strip().replace("\\", "/") for l in open(os.path.join(ADDON, "WarsongLootGoblins.toc"), encoding="utf-8") if l.strip().endswith(".lua")]
 CLASS_IDS = {"WARRIOR": 1, "PALADIN": 2, "HUNTER": 3, "ROGUE": 4, "PRIEST": 5, "SHAMAN": 7, "MAGE": 8, "WARLOCK": 9, "DRUID": 11}
 
 STUBS = r'''
@@ -81,13 +81,22 @@ function RUN_DUE()
 end
 -- network
 OUTBOX = {}
-Enum = { SendAddonMessageResult = { Success = 0, AddonMessageThrottle = 3, ChannelThrottle = 8, AddOnMessageLockdown = 11 },
+Enum = { SendAddonMessageResult = { Success = 0, AddonMessageThrottle = 3, ChannelThrottle = 8, AddOnMessageLockdown = 11, TargetOffline = 12 },
          ClubMemberPresence = { Online = 1, OnlineMobile = 2, Offline = 3, Away = 4, Busy = 5 } }
 LOCKDOWN = false
+-- the server's limit per prefix: 10 messages at once, then 1 per second (SRV_THROTTLE = false turns it off)
+SRV_THROTTLE, SRV_TOKENS, SRV_AT, SRV_REFUSED = true, 10, nil, 0
 C_ChatInfo = { RegisterAddonMessagePrefix = function() return 0 end,
   SendAddonMessage = function(p, body, chan, target)
     if LOCKDOWN then return 11 end
     assert(#body <= 255, "frame too long: " .. #body)
+    if chan == "WHISPER" and OFFLINE_TARGETS and OFFLINE_TARGETS[target] then return 12 end
+    if SRV_THROTTLE then
+      if SRV_AT then SRV_TOKENS = math.min(10, SRV_TOKENS + (NOW - SRV_AT)) end
+      SRV_AT = NOW
+      if SRV_TOKENS < 1 then SRV_REFUSED = SRV_REFUSED + 1; return 3 end
+      SRV_TOKENS = SRV_TOKENS - 1
+    end
     table.insert(OUTBOX, { p, body, chan, target or "" }); return 0 end }
 -- guild
 C_Club = { GetGuildClubId = function() return IN_GUILD and 7 or nil end,
@@ -216,6 +225,8 @@ def refresh_rosters():
             c.set_members(guild())
             if c.online: c.lua.execute("WLG.ScanRoster()")
 
+FRAMELOG = []   # every frame delivered: (sender, cmd, mid, part, parts, chan, target, body)
+
 def net(rounds=50):
     """deliver all queued frames until quiet"""
     for _ in range(rounds):
@@ -226,6 +237,8 @@ def net(rounds=50):
             for fr in out:
                 p, body, chan, target = fr[1], fr[2], fr[3], fr[4]
                 moved = True
+                f = body.split("\t", 6)
+                if len(f) == 7: FRAMELOG.append((c.name, f[2], f[3], int(f[4]), int(f[5]), chan, target, body))
                 if chan == "GUILD":
                     dests = [d for d in clients.values() if d is not c and d.online and d.loaded]
                 elif chan in ("PARTY", "RAID"):
@@ -1072,6 +1085,130 @@ check(all(c.W.contentById[junk] is None for c in (O, A, E, L)), "deleted phase g
 O.W.Redraw(); hover_all(O, "officer on a bundled phase")
 errs = [x for x in sum((c.prints() for c in clients.values()), []) if "error" in x]
 check(not errs, "no errors printed (phases): " + "; ".join(errs[:3]))
+
+###########################################################################
+# Part 9: traffic: the server's limit, compression, fast lane, one snapshot per catch-up
+###########################################################################
+import re
+clients.clear()
+O  = clients["O"]  = Client("Selwyn", "Marsh", "PALADIN", "Officer", 1)
+O2 = clients["O2"] = Client("Mira", "Oak", "DRUID", "Officer", 1)
+A  = clients["A"]  = Client("Dorran", "Emberfist", "SHAMAN", "Raid", 3)
+L  = clients["L"]  = Client("Late", "Comer", "MAGE", "Raid", 3, online=False)
+for c in (O, O2, A): c.login()
+refresh_rosters(); advance(8)
+check(O.lua.eval("LibStub ~= nil and LibStub('LibDeflate', true) ~= nil"), "LibDeflate loads from the .toc")
+A.W.Add("ms", 278213); A.W.SendLists(); O.W.SendLists(); advance(5)
+O.W.StartPhase(); advance(15)
+check(A.W.Phase() is not None and O2.W.Phase() is not None, "phase started on everyone")
+# a full raid's worth of lists on the officer (25 raiders x 30 items), 8 raids, 30 awards
+O.lua.execute("""
+  local W = WLG
+  local p = W.Phase()
+  local ids = {}
+  for id, it in pairs(W.items) do if W.InContent(id) then ids[#ids + 1] = id end end
+  table.sort(ids)
+  math.randomseed(7)
+  local names = {}
+  for i = 1, 25 do
+    local name = 'Raider' .. string.char(64 + i) .. ' Longsurname'
+    names[i] = name
+    local ms, os = {}, {}
+    for k = 1, 20 do ms[k] = ids[math.random(#ids)] end
+    for k = 1, 10 do os[k] = ids[math.random(#ids)] end
+    p.recs[name] = { name = name, display = name, class = 'WARRIOR', spec = 'Protection', t = p.t + i, ms = ms, os = os, start = 50 - (i % 4) }
+  end
+  for j = 1, 8 do
+    local who = {}
+    for i = 1, 25 do if math.random() < 0.85 then who[names[i]] = true end end
+    p.raids[#p.raids + 1] = { t = p.t + j * 86400, by = 'Selwyn Marsh', who = who }
+  end
+  for j = 1, 30 do
+    p.awards[#p.awards + 1] = { id = (p.t + j) .. '.' .. j .. '.SelwynMarsh', t = p.t + j, item = ids[math.random(#ids)],
+      name = names[math.random(25)], list = 'ms', base = 48, raids = 3, by = 'Selwyn Marsh', manual = false }
+  end
+  p.rev = p.rev + 60
+  W.RebuildWon(); W.InvalidateRankings()
+""")
+raw = len(O.W.EncodeSnapshot(O.W.Phase()))
+packed = len(O.W.Pack(O.W.EncodeSnapshot(O.W.Phase())))
+print("  snapshot: %d bytes raw (%d frames), %d compressed (%d frames)" % (raw, -(-raw // 200), packed, -(-packed // 200)))
+check(packed * 2 < raw, "compression at least halves a full snapshot")
+check(O.lua.eval("WLG.Unpack(WLG.Pack(WLG.EncodeSnapshot(WLG.Phase()))) == WLG.EncodeSnapshot(WLG.Phase())"), "compressed snapshot unpacks to the same text")
+check(O.W.Pack("short") is None, "one-frame messages are sent as they are")
+
+# the late raider logs in: both officers answer its status request, only ONE sends the phase
+del FRAMELOG[:]
+L.online = True; L.login(); refresh_rosters()
+for _ in range(40):
+    advance(0.25)
+    if O.W.QueueDepth() > 0 and L.W.SyncWaiting(): break
+check(L.W.SyncWaiting() and O.W.QueueDepth() > 0, "late raider asked for the phase; snapshot on its way")
+before = len(FRAMELOG)
+a = O.W.RecordAward(278213, "Dorran Emberfist")   # an award while the snapshot is still going out
+advance(60)
+snaps = {(f[0], f[2]) for f in FRAMELOG if f[1] == "PSNAP" and f[6] == "Late Comer"}
+check(len(snaps) == 1, "one officer sent the snapshot, not every officer: " + str(snaps))
+psnap = [f for f in FRAMELOG if f[1] == "PSNAP" and f[6] == "Late Comer"]
+check(psnap and psnap[0][2].startswith("z") and psnap[0][4] <= -(-packed // 200), "snapshot went compressed (%d frames)" % (psnap[0][4] if psnap else -1))
+award_at = [i for i, f in enumerate(FRAMELOG) if f[1] == "AWARD"]
+last_snap = max(i for i, f in enumerate(FRAMELOG) if f[1] == "PSNAP")
+check(award_at and award_at[0] < last_snap, "the award overtook the snapshot (fast lane)")
+lp = L.W.Phase()
+check(lp is not None and len(lst_keys(lp.recs)) >= 25 and any(x.id == a.id for x in lst(lp.awards)), "late raider has the whole phase plus the award that came during the snapshot")
+check(not L.W.SyncWaiting(), "late raider no longer waiting")
+check(O.g.SRV_REFUSED == 0 and O.W.commStats.dropped == 0, "the officer never went over the server's limit, nothing dropped")
+old = re.compile(r"^(\d+)\t([^\t]*)\t([A-Z]+)\t([0-9A-Za-z]+)\t(\d+)\t(\d+)\t(.*)$", re.S)
+check(psnap and old.match(psnap[0][7]) and old.match(psnap[0][7]).group(2) == O.W.VERSION, "compressed frames keep the header old clients read (version)")
+
+# undone awards travel in the snapshot
+O.W.UndoAward(a.id); advance(3)
+check(O.lua.eval("WLG.DecodeSnapshot(WLG.EncodeSnapshot(WLG.Phase())).undone['" + a.id + "'] == true"), "undone awards are in the snapshot")
+check(not any(x.id == a.id for x in lst(L.W.Phase().awards)), "undo reached the late raider")
+
+# a gap in revisions: the raider applies the change and catches up from one officer
+del FRAMELOG[:]
+O.lua.execute("WLG.Phase().rev = WLG.Phase().rev + 5")
+O.W.RecordAward(278213, "Dorran Emberfist"); advance(40)
+check(A.W.Phase().rev == O.W.Phase().rev and len(lst(A.W.Phase().recs)) == len(lst(O.W.Phase().recs)), "a raider that missed changes caught up")
+check(len({f[2] for f in FRAMELOG if f[1] == "PSNAP" and f[6] == "Dorran Emberfist"}) == 1, "with one snapshot")
+
+# the server refuses (throttle): the frame waits and goes later, nothing is lost
+O.lua.execute("SRV_TOKENS = 0; SRV_AT = NOW")
+del FRAMELOG[:]
+O.lua.execute("WLG.Send('ZZ', 'hello', 'GUILD')")
+check(not FRAMELOG and O.W.commStats.throttled >= 1, "refused by the server: held")
+advance(3)
+check(any(f[1] == "ZZ" for f in FRAMELOG) and O.W.commStats.dropped == 0, "sent after the wait, not dropped")
+
+# 30 messages in a row: paced at 1 per second after the first 8, none refused
+O.lua.execute("SRV_TOKENS = 10; SRV_AT = NOW; SRV_REFUSED = 0")
+advance(12)
+del FRAMELOG[:]
+O.lua.execute("for i = 1, 30 do WLG.Send('ZZ', 'n' .. i, 'GUILD') end")
+advance(5)
+early = sum(1 for f in FRAMELOG if f[1] == "ZZ")
+advance(30)
+check(early < 16 and sum(1 for f in FRAMELOG if f[1] == "ZZ") == 30 and O.g.SRV_REFUSED == 0, "30 messages paced under the limit (%d in the first 5 s), none refused" % early)
+
+# whisper to someone who went offline: that message is dropped, the next one still goes
+O.lua.execute("OFFLINE_TARGETS = { ['Gone Person'] = true }")
+dropped = O.W.commStats.dropped
+del FRAMELOG[:]
+O.lua.execute("WLG.Send('ZZ', string.rep('x', 500), 'WHISPER', 'Gone Person'); WLG.Send('ZZ', 'after', 'GUILD')")
+advance(4)
+check(O.W.commStats.dropped == dropped + 1 and any(f[1] == "ZZ" for f in FRAMELOG) and O.W.QueueDepth() == 0, "offline target: message dropped, queue moves on")
+
+# a newer snapshot to the same person replaces one not started yet
+O.lua.execute("SRV_TOKENS = 0; SRV_AT = NOW")
+O.lua.execute("WLG.Send('ZZ', 'block', 'GUILD'); WLG.Send('PSNAP', WLG.EncodeSnapshot(WLG.Phase()), 'WHISPER', 'Dorran Emberfist'); WLG.Send('PSNAP', WLG.EncodeSnapshot(WLG.Phase()), 'WHISPER', 'Dorran Emberfist')")
+del FRAMELOG[:]
+advance(40)
+check(len({f[2] for f in FRAMELOG if f[1] == "PSNAP"}) == 1, "duplicate snapshot to the same raider sent once")
+O.slash("traffic")
+check(any("frames sent" in x for x in O.prints()) and any("after compression" in x for x in O.prints()), "/wlg traffic reports")
+errs = [x for x in sum((c.prints() for c in clients.values()), []) if "error" in x]
+check(not errs, "no errors printed (traffic): " + "; ".join(errs[:3]))
 
 print("\n%d failures" % len(fails))
 sys.exit(1 if fails else 0)

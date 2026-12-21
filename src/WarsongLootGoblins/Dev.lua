@@ -8,6 +8,7 @@ local function help()
     print("  |cffffff00/wlg dev officer|r  test switch: see the officer screens on this client only")
     print("  |cffffff00/wlg dev unlock|r  forget your own submission on this client (to test sending again)")
     print("  |cffffff00/wlg debug|r  print message traffic")
+    print("  |cffffff00/wlg traffic|r  messages sent, waits for the server's limit, compression, queue")
     print("  |cffffff00/wlg sim officer First Last|r  add a fake online officer (answers your lists)")
     print("  |cffffff00/wlg sim raider First Last CLASS|r  a fake raider sends you lists (needs officer view)")
     print("  |cffffff00/wlg sim again First Last|r  that raider sends lists again (resubmission)")
@@ -267,6 +268,13 @@ function W.Slash(msg)
     elseif cmd == "debug" then
         W.debug = not W.debug
         W.Print("debug " .. (W.debug and "on" or "off"))
+    elseif cmd == "traffic" then
+        local st = W.commStats
+        W.Print(string.format("since login: %d frames sent, %d waits for the server's limit, %d messages dropped, %d still queued.",
+            st.sent, st.throttled, st.dropped, W.QueueDepth()))
+        if st.raw > 0 then
+            print(string.format("  data: %d bytes, %d after compression (%d%%).", st.raw, st.packed, math.floor(st.packed * 100 / st.raw + 0.5)))
+        end
     elseif cmd == "sim" then
         sim(rest)
         if W.frame:IsShown() then W.Redraw() end

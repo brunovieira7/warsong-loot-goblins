@@ -123,3 +123,21 @@ thats the description of what we need to do. keep it. tell me if you have any qu
   manual gives too; Options switch, per client). Missed attendance (RADD, name lookup by full or unique first name,
   give / take away). Harness 276 checks.
 
+## Decisions round 6 (2026-12-21): addon message limits
+- Research (warcraft.wiki.gg SendAddonMessage + Patch 10.2.7 notes): the server allows 10 messages per prefix at once,
+  then 1 per second, on every chat type (whispers only inside instances); 255 bytes per message; too much at once can
+  disconnect; trial / Veteran accounts can't send addon messages at all on Forever. Hidden custom channels (other addons
+  use them for realm-wide data) have the same limit, take a channel slot, are public and unreliable on Forever: not used.
+- Owner: "do all fixes". Done: pace under the limit, wait out throttles instead of dropping, fast lane for live
+  changes, one officer per catch-up, compression. Not done: short item codes (only ~3 frames less on top of compression,
+  measured, and indexes would break between versions with different item lists).
+
+- 2026-12-21 v0.8.0 (PROTO 6): Comm.lua: 8 frames at once then 1 per second; a throttled frame waits 1.1 s and is
+  sent again (never counted as a failure); other failures drop the whole message after 4 tries, TargetOffline drops it
+  at once; two lanes (bulk = PSNAP, DIG, REC, TOMB; everything else goes first); a newer PSNAP / DIG to the same place
+  replaces one not started; messages longer than a frame are compressed with LibDeflate (Libs/, EncodeForPrint) when
+  it saves frames, flagged by a message id starting with "z" so old clients still read the header. Phase.lua: catching
+  up asks ONE officer (60 s wait), changes that arrive meanwhile are held and replayed on the snapshot (W.PhaseGate);
+  a revision gap applies the change and catches up; undone award ids ride in the snapshot (U part). /wlg traffic.
+  Full raid snapshot (25 raiders x 30 items, 8 raids, 30 awards): 13,500 bytes = 68 frames before, 3,452 = 18 frames
+  now. Harness simulates the server limit (SRV_THROTTLE); 300 checks.

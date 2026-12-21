@@ -23,7 +23,7 @@ end
 ---------------------------------------------------------------------------
 -- Wire format
 --   phase record: <submission record>~start
---   snapshot:     pid~t~by~rev~cid~bonus~bonusT ^ P<rec> ^ R<raid> ^ A<award> ...
+--   snapshot:     pid~t~by~rev~cid~bonus~bonusT ^ P<rec> ^ R<raid> ^ A<award> ^ U<undone award id> ^ D<phase def>
 ---------------------------------------------------------------------------
 local function encodePRec(r) return W.EncodeRec(r) .. "~" .. (r.start or W.MAX_SCORE) end
 local function decodePRec(s)
@@ -76,6 +76,10 @@ function W.EncodeSnapshot(p)
     for _, name in ipairs(names) do parts[#parts + 1] = "P" .. encodePRec(p.recs[name]) end
     for _, r in ipairs(p.raids or {}) do parts[#parts + 1] = "R" .. encodeRaid(r) end
     for _, a in ipairs(p.awards or {}) do parts[#parts + 1] = "A" .. encodeAward(a) end
+    local undone = {}
+    for id in pairs(p.undone or {}) do undone[#undone + 1] = id end
+    table.sort(undone)
+    for _, id in ipairs(undone) do parts[#parts + 1] = "U" .. id end
     local def = W.contentById[p.cid or W.contentId]
     if def and not def.builtin then parts[#parts + 1] = "D" .. W.EncodeDef(def) end
     return table.concat(parts, "^")
@@ -98,6 +102,8 @@ function W.DecodeSnapshot(s)
         elseif kind == "A" then
             local a = decodeAward(body)
             if a then p.awards[#p.awards + 1] = a end
+        elseif kind == "U" then
+            if body ~= "" then p.undone = p.undone or {}; p.undone[body] = true end
         elseif kind == "D" then
             p.def = W.DecodeDef(body)
         end
@@ -134,6 +140,7 @@ function W.AdoptPhase(p, from)
     W.RebuildWon()
     W.InvalidateRankings()
     W.Debug("phase " .. p.pid .. " rev " .. p.rev .. " from " .. tostring(from))
+    W.SyncDone(p)
     redraw()
     return true
 end
@@ -339,10 +346,8 @@ end
 H.PADD = function(data, from)
     if not W.IsOfficer(from) then return end
     local pid, rev, body = data:match("^([^%^]+)%^(%d+)%^(.*)$")
-    local p = W.Phase()
-    if not pid or not p or p.pid ~= pid then return end
-    local rec = decodePRec(body)
-    if rec then W.ApplyPhaseAdd(rec, tonumber(rev), from) end
+    local rec = pid and decodePRec(body)
+    if rec then W.PhaseGate(pid, rev, from, function() W.ApplyPhaseAdd(rec, tonumber(rev), from) end) end
 end
 
 -- officer: take someone out of the phase
@@ -367,8 +372,7 @@ end
 H.PDEL = function(data, from)
     if not W.IsOfficer(from) then return end
     local pid, rev, name = data:match("^([^%^]+)%^(%d+)%^(.+)$")
-    local p = W.Phase()
-    if pid and p and p.pid == pid then W.ApplyPhaseDel(name, tonumber(rev), from) end
+    if pid then W.PhaseGate(pid, rev, from, function() W.ApplyPhaseDel(name, tonumber(rev), from) end) end
 end
 
 ---------------------------------------------------------------------------
@@ -391,14 +395,53 @@ H.PSYNC = function(_, from)
     if p then W.Send("PSNAP", W.EncodeSnapshot(p), "WHISPER", from) end
 end
 
-local lastSync = {}
+-- Catching up: ask ONE officer for the snapshot (every officer answers a status request, so asking each of them would
+-- send the whole phase several times). Changes that arrive while we wait are held and replayed on top of the snapshot.
+local SYNC_WAIT = 60
+local syncAsked = false     -- GetTime() of the last PSYNC we sent
+local held = {}             -- { pid, rev, fn } changes waiting for the snapshot
+
+function W.SyncWaiting() return syncAsked and GetTime() - syncAsked < SYNC_WAIT or false end
+
+function W.AskPhase(from)
+    if W.SyncWaiting() or W.MyRole() == "none" then return false end
+    syncAsked = GetTime()
+    W.Send("PSYNC", "", "WHISPER", from)
+    return true
+end
+
 function W.CheckPhase(pid, rev, from)
     local p = W.Phase()
     if pid == "0" then return end
     if p and p.pid == pid and p.rev >= rev then return end
-    if GetTime() - (lastSync[from] or -99) < 30 then return end
-    lastSync[from] = GetTime()
-    W.Send("PSYNC", "", "WHISPER", from)
+    W.AskPhase(from)
+end
+
+-- a snapshot was adopted: replay the changes that came in while we waited (they are safe to apply twice)
+function W.SyncDone(p)
+    syncAsked = false
+    local list = held
+    held = {}
+    for _, h in ipairs(list) do
+        if h.pid == p.pid and h.rev >= p.rev then pcall(h.fn) end
+    end
+end
+
+-- Every phase change (PADD, PDEL, RAID, RADD, AWARD, UNDO, PSET) goes through here: apply it now, or hold it until
+-- the snapshot we asked for arrives. A gap in the revisions means we missed something: apply, then catch up.
+function W.PhaseGate(pid, rev, from, fn)
+    local p = W.Phase()
+    rev = tonumber(rev) or 0
+    if p and p.pid == pid and rev <= p.rev + 1 then return fn() end
+    if W.SyncWaiting() then
+        if #held < 300 then held[#held + 1] = { pid = pid, rev = rev, fn = fn } end
+        return
+    end
+    if p and p.pid == pid then
+        W.AskPhase(from)
+        if W.SyncWaiting() then held[#held + 1] = { pid = pid, rev = rev, fn = fn } end
+        return fn()
+    end
 end
 
 ---------------------------------------------------------------------------
@@ -515,9 +558,7 @@ end
 H.RADD = function(data, from)
     if not W.IsOfficer(from) then return end
     local pid, rev, t, by, name, add = data:match("^([^%^]+)%^(%d+)%^(%d+)~([^~]+)~([^~]+)~([01])$")
-    local p = W.Phase()
-    if not pid or not p or p.pid ~= pid then return end
-    W.ApplyRaidEdit(tonumber(t), by, name, add == "1", tonumber(rev), from)
+    if pid then W.PhaseGate(pid, rev, from, function() W.ApplyRaidEdit(tonumber(t), by, name, add == "1", tonumber(rev), from) end) end
 end
 
 -- a typed character name -> our "First Last" key: the full name, or a first name only one guild member has
@@ -543,10 +584,8 @@ end
 H.RAID = function(data, from)
     if not W.IsOfficer(from) then return end
     local pid, rev, body = data:match("^([^%^]+)%^(%d+)%^(.*)$")
-    local p = W.Phase()
-    if not pid or not p or p.pid ~= pid then return end
-    local r = decodeRaid(body)
-    if r then W.ApplyRaid(r, tonumber(rev), from) end
+    local r = pid and decodeRaid(body)
+    if r then W.PhaseGate(pid, rev, from, function() W.ApplyRaid(r, tonumber(rev), from) end) end
 end
 
 ---------------------------------------------------------------------------
@@ -600,10 +639,8 @@ end
 H.AWARD = function(data, from)
     if not W.IsOfficer(from) then return end
     local pid, rev, body = data:match("^([^%^]+)%^(%d+)%^(.*)$")
-    local p = W.Phase()
-    if not pid or not p or p.pid ~= pid then return end
-    local a = decodeAward(body)
-    if a then W.ApplyAward(a, tonumber(rev), from) end
+    local a = pid and decodeAward(body)
+    if a then W.PhaseGate(pid, rev, from, function() W.ApplyAward(a, tonumber(rev), from) end) end
 end
 
 function W.ApplyUndo(id, rev, from)
@@ -645,8 +682,7 @@ end
 H.UNDO = function(data, from)
     if not W.IsOfficer(from) then return end
     local pid, rev, id = data:match("^([^%^]+)%^(%d+)%^(.+)$")
-    local p = W.Phase()
-    if pid and p and p.pid == pid then W.ApplyUndo(id, tonumber(rev), from) end
+    if pid then W.PhaseGate(pid, rev, from, function() W.ApplyUndo(id, tonumber(rev), from) end) end
 end
 
 ---------------------------------------------------------------------------
@@ -688,8 +724,7 @@ end
 H.PSET = function(data, from)
     if not W.IsOfficer(from) then return end
     local pid, rev, v, t = data:match("^([^%^]+)%^(%d+)%^(%d+)~(%d+)$")
-    local p = W.Phase()
-    if pid and p and p.pid == pid then W.ApplyBonus(tonumber(v), tonumber(t), tonumber(rev), from) end
+    if pid then W.PhaseGate(pid, rev, from, function() W.ApplyBonus(tonumber(v), tonumber(t), tonumber(rev), from) end) end
 end
 
 ---------------------------------------------------------------------------

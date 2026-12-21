@@ -38,3 +38,8 @@ python tools/harness.py src/WarsongLootGoblins     # automated tests
 ```
 
 See `CLAUDE.md` for the architecture and `docs/SPEC.md` for the full specification.
+
+## Credits
+
+Bundles [LibDeflate](https://github.com/SafeteeWoW/LibDeflate) (zlib license, see `Libs/LibDeflate/LICENSE.txt`) to
+compress big addon messages, and LibStub (public domain).

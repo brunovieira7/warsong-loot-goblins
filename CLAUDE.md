@@ -7,7 +7,7 @@ next to the loot window with the right winner, ties go to /roll, awards are logg
 Full requirements, every decision the owner made, and the build log: `docs/SPEC.md` (read it before changing behaviour).
 Local, uncommitted setup (game paths, account, push details): `CLAUDE.local.md`, if present.
 
-## Status (v0.7.0, 20 Dec 2026)
+## Status (v0.8.0, 21 Dec 2026)
 
 - Built: lists + submissions + LOCKED state, officer sync, PHASE + rankings, late joiners, phase picker
   (built-in Phase 1: Hyjal Summit and Ragefire Chasm (test), plus phases officers make), START RAID attendance, master loot panel with ties/rolls,
@@ -17,14 +17,16 @@ Local, uncommitted setup (game paths, account, push details): `CLAUDE.local.md`,
 - RFC test with a real officer (20 Dec 2026): sync, phase, panel, Give to..., Undo and manual give worked. Fixed after
   it: Award to (candidate names), roll counting rules, undo before its award. Still to see in game: the fixed Award,
   rolls, and award/undo lines in the Officer log of the officer who did NOT act.
-- v0.5.0 confirmed working in game by the owner. v0.6.0-0.7.0 (not yet seen in game): rank choice in Options,
+- v0.5.0 confirmed working in game by the owner. v0.6.0-0.8.0 (not yet seen in game): rank choice in Options,
   "Starts with" on every submission, CSV export (Phase, Attendance), phases made by officers (name + raids: Hyjal,
-  Onyxia, Barrow Deeps, RFC), loot/award announcements by the master looter, missed attendance given after the fact.
+  Onyxia, Barrow Deeps, RFC), loot/award announcements by the master looter, missed attendance given after the fact,
+  traffic kept under the server's addon message limit with compression (v0.8.0, `/wlg traffic`).
 
 ## Layout
 
 ```
 src/WarsongLootGoblins/   the addon (what gets copied to Interface\AddOns\WarsongLootGoblins)
+src/WarsongLootGoblins/Libs/   LibStub (public domain) + LibDeflate (zlib license), loaded first by the .toc
 tools/harness.py          test harness: several fake WoW clients exchanging real addon messages (lupa)
 tools/gen_data.py         builds src/.../Data.lua from tools/items.txt
 tools/items.txt           loot tables per phase ("@content|id|name|raid" then "boss|id|name|type|slot|flags")
@@ -38,7 +40,7 @@ deploy.ps1                copy src into the game's AddOns folder and verify hash
 
 ```powershell
 pip install -r tools/requirements.txt
-python tools/harness.py src/WarsongLootGoblins      # must end with "0 failures" (276 checks)
+python tools/harness.py src/WarsongLootGoblins      # must end with "0 failures" (300 checks)
 python tools/gen_data.py tools/items.txt src/WarsongLootGoblins/Data.lua   # after editing items.txt
 .\deploy.ps1                                         # copy into Interface\AddOns (path: -AddOns, deploy.local.txt or default)
 ```
@@ -68,6 +70,10 @@ Always run the harness before deploying, and add checks for anything new. The ow
 - Values may be "secret" (`issecretvalue`): check before use (W.IsSecret).
 - `C_ChatInfo.SendAddonMessage` returns `Enum.SendAddonMessageResult`; `AddOnMessageLockdown` happens during boss
   encounters: the queue waits and retries. Frames must stay under 255 bytes (we use 200-byte data chunks).
+- Server limit per prefix: 10 messages at once, then 1 per second, every chat type (whispers only inside instances).
+  Comm.lua sends 8 at once then 1/s, waits out `AddonMessageThrottle`, and compresses messages longer than one frame
+  (LibDeflate EncodeForPrint; message id starts with "z"). Big transfers (PSNAP, DIG, REC, TOMB) use the bulk lane.
+  Trial / Veteran accounts can't send addon messages at all. Don't use hidden custom channels (see SPEC round 6).
 - Master loot: `C_PartyInfo.GetLootMethod()` -> method, partyID, raidID (`Enum.LootMethod.Masterlooter`);
   `GetMasterLootCandidate(slot, i)` gave only the first name in the RFC test (Award failed, Give to... worked): candidates
   are mapped to "First Last" by matching the group (W.CandidateKey: first+second, name alone, else unique first name).
@@ -87,7 +93,7 @@ act on; confirmation popups for anything that changes shared data; English UI.
 |---|---|
 | Data.lua | `WLG_DATA.contents` = the RAIDS (generated: Hyjal, Onyxia, Barrow Deeps, RFC). `WLG_DATA.bosses/raid` = the current phase's raids' bosses / the phase name. |
 | Core.lua | version, specs, class usability (`W.CanUse`), item index (`W.raidById`), phases = named bundles of raids (`W.contentById`: `W.BUILTIN_PHASES` + `db.defs`), rank roles (`W.RankRole`), saved DB, per-phase lists (`W.UseContent`, `W.me` proxy), events, slash. |
-| Comm.lua | prefix `WLGoblins`, `W.PROTO`, chunking, token-bucket send queue, lockdown retry, reassembly, `W.Dispatch`. |
+| Comm.lua | prefix `WLGoblins`, `W.PROTO`, chunking, send queue (fast + bulk lanes, paced under the server limit), compression (LibDeflate), lockdown retry, reassembly, `W.Dispatch`. |
 | Sync.lua | roster, officer check, submissions (SUB/Q/ST/CLR), officer sync (HI/DIG/REC/TOMB), version check (OLD), phase picker (CONTENT), test reset (RESET). |
 | Phase.lua | phase snapshot, rankings/scores, late joiners, raids, awards, undo. |
 | UI.lua | main window, My lists, tabs, phase picker, Reset button, `W.ui` helpers. |
@@ -103,7 +109,7 @@ phase's bonus per raid in hundredths (default 10 = 0.1; officers change it in Op
 START RAID counts only raid team members (raider or raid leader ranks) in the group. Main spec always beats off spec.
 Awarded players leave that item's ranking; others keep their scores.
 
-### Wire protocol (PROTO 3)
+### Wire protocol (PROTO 6)
 
 Frame: `PROTO \t VERSION \t CMD \t MSGID \t PART \t PARTS \t DATA`. Every handler checks the sender's real guild rank
 via `W.RankRole`: the ranks officers chose in Options (`db.ranks`, RANKS; the guild master's rank is always an officer),
@@ -122,7 +128,7 @@ defaults until then: officer = rank index 0-1, raider = rank named "Raid". Never
 | CONTENT | guild | officer | `t@<phase def>` switch the guild to that phase (newest t wins) |
 | PDEF | guild | officer | phase def `id~t~by~name~raid,raid~deleted` (newest t per id wins; built-ins never change) |
 | RESET | guild | officer | TEST ONLY: wipe every client |
-| PSNAP / PSYNC | guild or whisper | officer / anyone | snapshot `pid~t~by~rev~cid~bonus~bonusT ^ P<rec~start> ^ R<raid> ^ A<award> ^ D<phase def>` |
+| PSNAP / PSYNC | guild or whisper | officer / anyone | snapshot `pid~t~by~rev~cid~bonus~bonusT ^ P<rec~start> ^ R<raid> ^ A<award> ^ U<undone id> ^ D<phase def>`; a client asks ONE officer (PSYNC, 60 s wait) and holds phase changes until it arrives |
 | PADD / PDEL | guild | officer | `pid^rev^record~start` / `pid^rev^name` |
 | REQ / AUTH | whisper / guild | raider / officer | late-join request / `name~t` |
 | RAID | guild | officer | `pid^rev^t~by~names` (raids < 10 min apart: earliest kept) |
@@ -137,7 +143,7 @@ update) and `W.VERSION` in Core.lua + the .toc `## Version`.
 ## Test tools (in game, local only)
 
 `/wlg dev officer` (officer screens on this client only), `/wlg dev unlock`, `/wlg dev resetphase`, `/wlg dev lootwin`
-(pretend loot window), `/wlg debug` (print traffic), `/wlg sim officer|raider|again|clear|phase|ask|letin|raid|award|reset`.
+(pretend loot window), `/wlg debug` (print traffic), `/wlg traffic` (frames sent, throttle waits, drops, compression), `/wlg sim officer|raider|again|clear|phase|ask|letin|raid|award|reset`.
 Fake players never send anything to the real guild.
 
 ## Test plan with a real officer (RFC)
