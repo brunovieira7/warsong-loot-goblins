@@ -1035,6 +1035,8 @@ L = clients["L"] = Client("Late", "Comer", "MAGE", "Raid", 3, online=False)
 for c in (O, A): c.login()
 refresh_rosters(); advance(8)
 check({r.id for r in lst(O.g.WLG_DATA.contents)} == {"hyjal", "ony", "barrow", "rfc"}, "four raids in the data (Onyxia, Barrow Deeps added)")
+check(O.lua.eval("(function() for _, c in ipairs(WLG_DATA.contents) do for _, b in ipairs(c.bosses) do for _, it in ipairs(b.items) do if it.id == 280212 then return c.id .. '|' .. b.name end end end end end)()") == "hyjal|The Wild King", "Band of Fallen Ambition drops from The Wild King")
+check(O.lua.eval("(function() local n = 0 for _, c in ipairs(WLG_DATA.contents) do if c.id == 'barrow' then for _, b in ipairs(c.bosses) do if b.name == 'Umbrinoth' then n = #b.items end end end end return n end)()") == 22, "Barrow Deeps has Umbrinoth (22 items)")
 O.slash(""); O.W.Redraw()
 pk = O.W.frame.pick; pk.Click(pk)
 newb = [b for b in lst(O.W.frame.pickMenu.buttons) if b.__shown and not b.cid]

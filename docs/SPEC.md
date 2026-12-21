@@ -141,3 +141,9 @@ thats the description of what we need to do. keep it. tell me if you have any qu
   a revision gap applies the change and catches up; undone award ids ride in the snapshot (U part). /wlg traffic.
   Full raid snapshot (25 raiders x 30 items, 8 raids, 30 awards): 13,500 bytes = 68 frames before, 3,452 = 18 frames
   now. Harness simulates the server limit (SRV_THROTTLE); 300 checks.
+- 2026-12-21 v0.8.1: missing loot reported in game (Band of Fallen Ambition, The Wild King). Checked every raid against the
+  wowtbc.gg Forever loot tables: Hyjal +25 items (Wild King 6, Council of Thorns 7, Nythus 5, Tracker Stillwind 4, Elder
+  Minderel 2, Anara Chillwind 1), Final Bloom Spaulders and Wild God's Blessing moved from Council of Thorns to The Wild
+  King, 11 unknown item types filled in. Barrow Deeps +68: Del'lynar Songwood, Ravus and Darlissa, Sonya Darkhallow,
+  Umbrinoth, "Unknown boss" (4 items no site places yet) and trash. Ids from Wowhead Forever search (exact name match),
+  some cross-checked on LootGuard. Onyxia: no second full table found (wowtbc.gg has no Onyxia page); unchanged.

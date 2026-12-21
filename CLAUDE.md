@@ -7,7 +7,7 @@ next to the loot window with the right winner, ties go to /roll, awards are logg
 Full requirements, every decision the owner made, and the build log: `docs/SPEC.md` (read it before changing behaviour).
 Local, uncommitted setup (game paths, account, push details): `CLAUDE.local.md`, if present.
 
-## Status (v0.8.0, 21 Dec 2026)
+## Status (v0.8.1, 21 Dec 2026)
 
 - Built: lists + submissions + LOCKED state, officer sync, PHASE + rankings, late joiners, phase picker
   (built-in Phase 1: Hyjal Summit and Ragefire Chasm (test), plus phases officers make), START RAID attendance, master loot panel with ties/rolls,
@@ -40,7 +40,7 @@ deploy.ps1                copy src into the game's AddOns folder and verify hash
 
 ```powershell
 pip install -r tools/requirements.txt
-python tools/harness.py src/WarsongLootGoblins      # must end with "0 failures" (300 checks)
+python tools/harness.py src/WarsongLootGoblins      # must end with "0 failures" (302 checks)
 python tools/gen_data.py tools/items.txt src/WarsongLootGoblins/Data.lua   # after editing items.txt
 .\deploy.ps1                                         # copy into Interface\AddOns (path: -AddOns, deploy.local.txt or default)
 ```
@@ -91,7 +91,7 @@ act on; confirmation popups for anything that changes shared data; English UI.
 
 | File | Role |
 |---|---|
-| Data.lua | `WLG_DATA.contents` = the RAIDS (generated: Hyjal, Onyxia, Barrow Deeps, RFC). `WLG_DATA.bosses/raid` = the current phase's raids' bosses / the phase name. |
+| Data.lua | `WLG_DATA.contents` = the RAIDS (generated: Hyjal 237 items, Onyxia 20, Barrow Deeps 118 incl. the bosses behind the Watchers door, RFC). `WLG_DATA.bosses/raid` = the current phase's raids' bosses / the phase name. |
 | Core.lua | version, specs, class usability (`W.CanUse`), item index (`W.raidById`), phases = named bundles of raids (`W.contentById`: `W.BUILTIN_PHASES` + `db.defs`), rank roles (`W.RankRole`), saved DB, per-phase lists (`W.UseContent`, `W.me` proxy), events, slash. |
 | Comm.lua | prefix `WLGoblins`, `W.PROTO`, chunking, send queue (fast + bulk lanes, paced under the server limit), compression (LibDeflate), lockdown retry, reassembly, `W.Dispatch`. |
 | Sync.lua | roster, officer check, submissions (SUB/Q/ST/CLR), officer sync (HI/DIG/REC/TOMB), version check (OLD), phase picker (CONTENT), test reset (RESET). |
