@@ -18,20 +18,24 @@ New-Item -ItemType Directory -Force -Path $dst | Out-Null
 
 $tocChanged = $false
 $newFiles = @()
-foreach ($f in Get-ChildItem $src -File) {
-    $target = Join-Path $dst $f.Name
-    if (-not (Test-Path $target)) { $newFiles += $f.Name }
+$files = Get-ChildItem $src -File -Recurse
+foreach ($f in $files) {
+    $rel = $f.FullName.Substring($src.Length + 1)      # e.g. Libs\LibDeflate\LibDeflate.lua
+    $target = Join-Path $dst $rel
+    New-Item -ItemType Directory -Force -Path (Split-Path $target) | Out-Null
+    if (-not (Test-Path $target)) { $newFiles += $rel }
     elseif ($f.Extension -eq ".toc" -and (Get-FileHash $f.FullName).Hash -ne (Get-FileHash $target).Hash) { $tocChanged = $true }
     Copy-Item $f.FullName $target -Force
 }
 
 $bad = @()
-foreach ($f in Get-ChildItem $src -File) {
-    if ((Get-FileHash $f.FullName).Hash -ne (Get-FileHash (Join-Path $dst $f.Name)).Hash) { $bad += $f.Name }
+foreach ($f in $files) {
+    $rel = $f.FullName.Substring($src.Length + 1)
+    if ((Get-FileHash $f.FullName).Hash -ne (Get-FileHash (Join-Path $dst $rel)).Hash) { $bad += $rel }
 }
 if ($bad.Count -gt 0) { throw "Copy mismatch: $($bad -join ', ')" }
 
-Write-Host "Deployed $((Get-ChildItem $src -File).Count) files to $dst"
+Write-Host "Deployed $($files.Count) files to $dst"
 if ($newFiles.Count -gt 0 -or $tocChanged) {
     Write-Host "New files or .toc changed: RESTART the game (a /reload won't load them)." -ForegroundColor Yellow
 } else {
