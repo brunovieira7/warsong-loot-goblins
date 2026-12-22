@@ -87,6 +87,64 @@ f:SetClampedToScreen(true)
 f:RegisterForDrag("LeftButton")
 f:SetScript("OnDragStart", f.StartMoving)
 f:SetScript("OnDragStop", f.StopMovingOrSizing)
+
+-- taller window = more rows in every list: drag the bottom-right corner (the layout's columns keep their width)
+local MAX_H = 1400
+local function maxHeight()
+    -- the screen's height in the window's own scale, less a margin
+    local ph = UIParent and UIParent:GetHeight()
+    local s1, s2 = f:GetEffectiveScale(), UIParent and UIParent:GetEffectiveScale()
+    if type(ph) ~= "number" or ph <= 0 then return MAX_H end
+    local sc = (type(s1) == "number" and type(s2) == "number" and s1 > 0 and s2 > 0) and s1 / s2 or 1
+    return math.max(FRAME_H, math.floor(ph / sc - 40))
+end
+local function setBounds()
+    local hi = maxHeight()
+    if f.SetResizeBounds then f:SetResizeBounds(FRAME_W, FRAME_H, FRAME_W, hi)
+    else
+        if f.SetMinResize then f:SetMinResize(FRAME_W, FRAME_H) end
+        if f.SetMaxResize then f:SetMaxResize(FRAME_W, hi) end
+    end
+    return hi
+end
+f:SetResizable(true)
+setBounds()
+function W.SetFrameHeight(h)
+    h = math.floor(math.max(FRAME_H, math.min(tonumber(h) or FRAME_H, setBounds())))
+    f:SetHeight(h)
+    return h
+end
+local grip = CreateFrame("Button", nil, f)
+grip:SetSize(16, 16)
+grip:SetPoint("BOTTOMRIGHT", -2, 2)
+grip:SetFrameLevel((f:GetFrameLevel() or 1) + 20)
+grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+grip:SetScript("OnMouseDown", function(_, button)
+    if button ~= "LeftButton" then return end
+    setBounds()
+    f:StartSizing("BOTTOMRIGHT")
+end)
+grip:SetScript("OnMouseUp", function()
+    f:StopMovingOrSizing()
+    if W.db then W.db.frameH = W.SetFrameHeight(f:GetHeight()) end
+    if W.Redraw and f:IsShown() then W.Redraw() end
+end)
+grip:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:SetText("Resize", 1, 0.82, 0)
+    GameTooltip:AddLine("Drag to make the window taller or shorter. Right-click: back to the normal size.", 1, 1, 1, true)
+    GameTooltip:Show()
+end)
+grip:SetScript("OnLeave", function() GameTooltip:Hide() end)
+grip:RegisterForClicks("RightButtonUp")
+grip:SetScript("OnClick", function()
+    if W.db then W.db.frameH = nil end
+    W.SetFrameHeight(FRAME_H)
+    if W.Redraw and f:IsShown() then W.Redraw() end
+end)
+f.grip = grip
 backdrop(f, 0.96)
 f:Hide()
 tinsert(UISpecialFrames, "WarsongLootGoblinsFrame")
@@ -178,7 +236,8 @@ local function panel(x, w)
     w = w or PANEL_W
     local p = CreateFrame("Frame", nil, content, BackdropTemplateMixin and "BackdropTemplate" or nil)
     p:SetPoint("TOPLEFT", x, -30)
-    p:SetSize(w, FRAME_H - 36 - 30 - 44)
+    p:SetPoint("BOTTOMLEFT", x, 44)   -- grows with the window's height
+    p:SetWidth(w)
     backdrop(p, 0.6)
     local sf = CreateFrame("ScrollFrame", nil, p, "UIPanelScrollFrameTemplate")
     sf:SetPoint("TOPLEFT", 6, -30)
@@ -1079,9 +1138,10 @@ function W.Toggle()
     end
 end
 
-f:SetScript("OnHide", function() specMenu:Hide(); np:Hide() end)
+f:SetScript("OnHide", function() specMenu:Hide(); np:Hide(); f:StopMovingOrSizing() end)
 
 function W.OnReady()
+    if W.db and W.db.frameH then W.SetFrameHeight(W.db.frameH) end
     if W.IsOutdated() then W.Print("|cffff4040" .. W.OutdatedText() .. "|r") return end
     W.Print(W.VERSION .. " loaded. Type |cffffff00/wlg|r to open.")
 end

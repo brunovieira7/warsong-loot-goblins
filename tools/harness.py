@@ -1383,6 +1383,17 @@ check(A.lua.eval("(WLG.MyRole())") == "raider" and not A.W.sim.players["Test Off
 A.slash("")
 check(A.lua.eval("rawget(WLG.frame, 'reset') == nil"), "no Reset button")
 A.slash("")
+# taller window: drag the corner; remembered; right-click resets
+A.lua.execute("UIParent.GetHeight = function() return 1080 end")
+check(A.W.SetFrameHeight(800) == 800 and A.W.SetFrameHeight(5000) == 1040 and A.W.SetFrameHeight(100) == 560, "window height clamped between the normal size and the screen")
+g = A.W.frame.grip
+A.lua.execute("WLG.frame.GetHeight = function() return 900 end")
+g.__scripts.OnMouseDown(g, "LeftButton"); g.__scripts.OnMouseUp(g, "LeftButton")
+check(A.W.db.frameH == 900, "new height remembered")
+A.lua.execute("WLG.db.frameH = 700; WLG.OnReady()")
+g.__scripts.OnClick(g, "RightButton")
+check(A.W.db.frameH is None, "right-click: back to the normal size")
+A.lua.execute("WLG.frame.GetHeight = nil")
 # an officer on a newer version locks an older raider; a newer raider locks nobody
 N  = clients["N"]  = Client("Nova", "Lead", "MAGE", "Officer", 1, version="9.0.1", testkit=False)
 NR = clients["NR"] = Client("Newer", "Raider", "PRIEST", "Raid", 3, version="9.0.2", testkit=False)

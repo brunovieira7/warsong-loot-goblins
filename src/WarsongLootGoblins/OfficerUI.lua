@@ -565,7 +565,8 @@ end
 ---------------------------------------------------------------------------
 local opts = CreateFrame("Frame", nil, content, BackdropTemplateMixin and "BackdropTemplate" or nil)
 opts:SetPoint("TOPLEFT", 14, -30)
-opts:SetSize(FULL_W, U.FRAME_H - 36 - 30 - 44)
+opts:SetPoint("BOTTOMLEFT", 14, 44)   -- grows with the window's height
+opts:SetWidth(FULL_W)
 U.backdrop(opts, 0.6)
 opts:Hide()
 f.optsView = opts
@@ -847,7 +848,8 @@ end
 ---------------------------------------------------------------------------
 local iv = CreateFrame("Frame", nil, content, BackdropTemplateMixin and "BackdropTemplate" or nil)
 iv:SetPoint("TOPLEFT", 14, -30)
-iv:SetSize(FULL_W, U.FRAME_H - 36 - 30 - 44)
+iv:SetPoint("BOTTOMLEFT", 14, 44)
+iv:SetWidth(FULL_W)
 U.backdrop(iv, 0.6)
 iv:Hide()
 f.itemsView = iv

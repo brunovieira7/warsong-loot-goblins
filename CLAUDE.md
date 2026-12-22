@@ -46,7 +46,7 @@ deploy.ps1                copy src into the game's AddOns folder and verify hash
 
 ```powershell
 pip install -r tools/requirements.txt
-python tools/harness.py src/WarsongLootGoblins      # must end with "0 failures" (369 checks)
+python tools/harness.py src/WarsongLootGoblins      # must end with "0 failures" (372 checks)
 python tools/gen_data.py tools/items.txt src/WarsongLootGoblins/Data.lua   # after editing items.txt
 .\deploy.ps1                                         # copy into Interface\AddOns (path: -AddOns, deploy.local.txt or default)
 ```

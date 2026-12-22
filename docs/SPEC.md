@@ -194,3 +194,8 @@ thats the description of what we need to do. keep it. tell me if you have any qu
   Alliance head; Victory for the Alliance) added under Onyxia as a quest item every class can list; its tooltip names
   the rewards (Onyxia Blood Talisman, Dragonslayer's Signet, Onyxia Tooth Pendant; from DungeonJournal). The head is
   what drops and gets master-looted, so it's the head that's ranked. items.txt gained a `note=` flag. 369 checks.
+- 2026-12-22 v1.0.1 (same release): owner: "can you let also let the window be resized?". The main window's height
+  resizes from a grip in the bottom-right corner (from the normal 560 up to the screen's height; right-click: back to
+  normal); every list panel and the Options / Items frames are anchored to the bottom, so a taller window shows more
+  rows. Width stays 860: rows and columns have fixed widths in UI, Officer, Phase and Loot views. Saved as db.frameH.
+  372 checks.
