@@ -322,6 +322,23 @@ function W.Move(listKey, i, delta)
     return true
 end
 
+-- drag and drop: the item at from takes position to
+function W.MoveTo(listKey, from, to)
+    local l = W.me[listKey]
+    if from < 1 or from > #l or to < 1 or to > #l or from == to then return false end
+    table.insert(l, to, table.remove(l, from))
+    return true
+end
+
+-- to the end of the other list
+function W.MoveToList(id, listKey)
+    local k = W.ListOf(id)
+    if not k or k == listKey or not W.me[listKey] then return false end
+    W.Remove(id)
+    table.insert(W.me[listKey], id)
+    return true
+end
+
 function W.ScoreAt(pos) return W.MAX_SCORE - (pos - 1) end
 
 ---------------------------------------------------------------------------

@@ -168,3 +168,8 @@ thats the description of what we need to do. keep it. tell me if you have any qu
   of Shattered Summits under Umbrinoth, Gray Druid Moose Mount under The Wild King, the three Dreambound Cache items
   under Nythus (DungeonJournal and Naowh agree). Only a catch-up list (whisper) re-asks for the snapshot, never a live
   add (everyone would ask at once). 339 checks.
+- 2026-12-22 v0.9.0 (same release): owner: "clicking on the arrows is hard to move items, can we do a drag and drop".
+  My lists rows drag (hold an item, move it, release): a gold line shows where it lands, the list scrolls near its
+  edges, dropping on the other list's tab moves it to the end of that list; the arrows stay. W.MoveTo, W.MoveToList.
+  "Cloak of the Verdant Force" reported missing: no such item in any source; Cloak of the Verdant Conclave (Council of
+  Thorns) was missing in 0.8.0 and is in 0.8.1. 346 checks.

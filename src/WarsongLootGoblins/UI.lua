@@ -395,6 +395,96 @@ right.empty:SetJustifyH("LEFT")
 
 right.rows = {}
 
+-- Drag and drop: hold an item and drag it up or down (a gold line shows where it lands; the list scrolls near its
+-- edges); drop it on the other list's tab to move it to the end of that list.
+local STEP = ROW_H + 2
+local drag = CreateFrame("Frame", nil, UIParent)
+drag:SetFrameStrata("TOOLTIP")
+drag:SetSize(240, ROW_H)
+drag:Hide()
+drag.icon = drag:CreateTexture(nil, "ARTWORK")
+drag.icon:SetSize(16, 16)
+drag.icon:SetPoint("LEFT", 0, 0)
+drag.name = drag:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+drag.name:SetPoint("LEFT", drag.icon, "RIGHT", 4, 0)
+local mark = right.child:CreateTexture(nil, "OVERLAY")
+if mark.SetColorTexture then mark:SetColorTexture(1, 0.82, 0, 0.9) end
+mark:SetHeight(2)
+mark:Hide()
+right.drag, right.mark = drag, mark
+
+local function cursorY(frame)
+    local _, y = GetCursorPosition()
+    return (y or 0) / ((frame.GetEffectiveScale and frame:GetEffectiveScale()) or 1)
+end
+-- the list position under the cursor
+local function dropIndex()
+    local n = #W.me[drag.list or W.activeList]
+    local top = right.child:GetTop()
+    if not top or n == 0 then return nil end
+    local i = math.floor((top - 2 - cursorY(right.child)) / STEP) + 1
+    return math.max(1, math.min(n, i))
+end
+-- over the other list's tab?
+local function otherTab()
+    local key = (drag.list or W.activeList) == "ms" and "os" or "ms"
+    local b = key == "ms" and right.tabMS or right.tabOS
+    if b.IsMouseOver and b:IsMouseOver() == true then return key, b end
+end
+right.dropIndex, right.otherTab = dropIndex, otherTab
+
+drag:SetScript("OnUpdate", function(self, elapsed)
+    local x, y = GetCursorPosition()
+    local s = UIParent:GetEffectiveScale() or 1
+    self:ClearAllPoints()
+    self:SetPoint("LEFT", UIParent, "BOTTOMLEFT", (x or 0) / s + 14, (y or 0) / s)
+    local sf = right.scroll
+    local top, bottom = sf:GetTop(), sf:GetBottom()
+    if top and bottom then
+        local cy, v, max = cursorY(sf), sf:GetVerticalScroll() or 0, sf:GetVerticalScrollRange() or 0
+        if cy > top - 14 then sf:SetVerticalScroll(math.max(0, v - 320 * (elapsed or 0)))
+        elseif cy < bottom + 14 then sf:SetVerticalScroll(math.min(max, v + 320 * (elapsed or 0))) end
+    end
+    local other = otherTab()
+    local to = not other and dropIndex()
+    -- the tab lit up is where the item would end up
+    local lit = other or self.list
+    if lit == "ms" then right.tabMS:LockHighlight(); right.tabOS:UnlockHighlight()
+    else right.tabOS:LockHighlight(); right.tabMS:UnlockHighlight() end
+    if not to or to == self.from then mark:Hide() return end
+    local r = right.rows[to]
+    mark:ClearAllPoints()
+    if to < self.from then
+        mark:SetPoint("BOTTOMLEFT", r, "TOPLEFT", 30, 0); mark:SetPoint("BOTTOMRIGHT", r, "TOPRIGHT", -44, 0)
+    else
+        mark:SetPoint("TOPLEFT", r, "BOTTOMLEFT", 30, 0); mark:SetPoint("TOPRIGHT", r, "BOTTOMRIGHT", -44, 0)
+    end
+    mark:Show()
+end)
+
+local function startDrag(r)
+    if not r.item then return end
+    GameTooltip:Hide()
+    drag.from, drag.id, drag.list, drag.row = r.index, r.item.id, W.activeList, r
+    local name, _, hex, icon = itemInfo(r.item)
+    drag.icon:SetTexture(icon)
+    drag.name:SetText("|c" .. hex .. name .. "|r")
+    r:SetAlpha(0.35)
+    drag:Show()
+end
+local function endDrag()
+    if not drag:IsShown() then return end
+    local other = otherTab()
+    local to = not other and dropIndex()
+    drag:Hide(); mark:Hide()
+    if drag.row then drag.row:SetAlpha(1) end
+    if other then W.MoveToList(drag.id, other)
+    elseif to and drag.list == W.activeList then W.MoveTo(drag.list, drag.from, to) end
+    drag.row = nil
+    W.Redraw()
+end
+right.startDrag, right.endDrag = startDrag, endDrag
+
 local function iconButton(parent, tex, size)
     local b = CreateFrame("Button", nil, parent)
     b:SetSize(size, size)
@@ -429,8 +519,16 @@ local function rightRow(i)
     r.name:SetPoint("LEFT", r.icon, "RIGHT", 4, 0)
     r.name:SetWidth(218)
     r.name:SetJustifyH("LEFT")
-    r.hit:SetScript("OnEnter", function(self) showItemTooltip(self, r.item) end)
+    r.hit:SetScript("OnEnter", function(self)
+        if drag:IsShown() then return end
+        showItemTooltip(self, r.item)
+        GameTooltip:AddLine("Drag it up or down to reorder; drop it on the other list's tab to move it there.", 0.5, 0.8, 1, true)
+        GameTooltip:Show()
+    end)
     r.hit:SetScript("OnLeave", hideTooltip)
+    r.hit:RegisterForDrag("LeftButton")
+    r.hit:SetScript("OnDragStart", function() startDrag(r) end)
+    r.hit:SetScript("OnDragStop", function() endDrag() end)
     r.hit:SetScript("OnClick", function()
         local _, link = GetItemInfo(r.item.id)
         if link and IsModifiedClick and IsModifiedClick("CHATLINK") and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
@@ -475,7 +573,7 @@ local function drawRight()
     end
     for i = #list + 1, #right.rows do right.rows[i]:Hide() end
     if #list == 0 then
-        right.empty:SetText("Your " .. LIST_NAME[key]:lower() .. " list is empty.\n\nClick items on the left to add them here, then use the arrows to put the ones you want most at the top.")
+        right.empty:SetText("Your " .. LIST_NAME[key]:lower() .. " list is empty.\n\nClick items on the left to add them here, then drag them (or use the arrows) to put the ones you want most at the top.")
         right.empty:Show()
     else right.empty:Hide() end
     right.child:SetHeight(math.max(10, 4 + #list * (ROW_H + 2)))
