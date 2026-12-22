@@ -2,7 +2,7 @@
 local ADDON = ...
 WLG = WLG or {}
 local W = WLG
-W.VERSION = "0.9.0"
+W.VERSION = "1.0.0"
 W.MAX_SCORE = 50
 
 -- this client exposes item info under C_Item; the old globals may be missing
@@ -110,7 +110,6 @@ W.raidById = {}   -- raid id -> { id, name, raid, bosses, order }
 W.contentById = {}  -- phase id -> { id, name, raids = { raid ids }, t, by, builtin, deleted }
 W.BUILTIN_PHASES = {
     { id = "hyjal", name = "Phase 1: Hyjal Summit", raids = { "hyjal" } },
-    { id = "rfc", name = "Ragefire Chasm (test)", raids = { "rfc" } },
 }
 function W.BuildIndex()
     wipe(W.items)
@@ -130,7 +129,9 @@ function W.RebuildPhaseDefs()
     wipe(W.contentById)
     for _, d in ipairs(W.BUILTIN_PHASES) do d.builtin, d.t, d.by = true, 0, ""; W.contentById[d.id] = d end
     for id, d in pairs(W.db and W.db.defs or {}) do
-        if not d.deleted and not W.contentById[id] then W.contentById[id] = d end
+        -- raids we no longer have (the Ragefire Chasm test before 1.0) drop out; a phase left with none is hidden
+        for i = #d.raids, 1, -1 do if not W.raidById[d.raids[i]] then table.remove(d.raids, i) end end
+        if not d.deleted and #d.raids > 0 and not W.contentById[id] then W.contentById[id] = d end
     end
     for _, d in pairs(W.contentById) do
         d.raidSet = {}
@@ -243,7 +244,18 @@ function W.InitDB()
     -- before the lists are checked against the phase's items, or a list would lose the added ones
     if W.ApplyExtras then W.ApplyExtras() end
     W.RebuildPhaseDefs()
-    if not db.content or not W.contentById[db.content] then db.content = W.BUILTIN_PHASES[1].id end
+    if not db.content or not W.contentById[db.content] then
+        -- a phase that's gone (the Ragefire Chasm test before 1.0): its submissions and requests go with it
+        if db.content then
+            db.subs, db.clears, db.starts, db.requests, db.auth = nil, nil, nil, nil, nil
+            if db.state then db.state.phase = "LOCK" end
+        end
+        db.content = W.BUILTIN_PHASES[1].id
+    end
+    if db.phase and db.phase.cid and not W.contentById[db.phase.cid] then
+        db.phase = nil
+        if db.state then db.state.phase = "LOCK" end
+    end
     db.contentT = db.contentT or 0
     W.MigrateDB(db)
     local key = W.CharKey()

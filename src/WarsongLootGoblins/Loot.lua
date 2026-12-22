@@ -5,7 +5,7 @@ local U = W.ui
 local ROLL_TIME = 120
 local ROW_H = 44
 
-W.fakeLoot = nil         -- /wlg dev lootwin: a pretend loot window for solo tests
+W.fakeLoot = nil         -- a pretend loot window for tests (set by tools/testkit, never in game)
 W.rolls = {}             -- item -> { who = { name = true }, results = { name = roll }, started, ends = GetTime() }
 local STALE = 15 * 60    -- a finished roll older than this is forgotten (the same item dropping again rolls anew)
 local pending = {}       -- item -> name we just gave it to (backup for reading the loot message)
@@ -468,6 +468,7 @@ function W.RedrawLoot()
 end
 
 function W.ShowLootPanel()
+    if W.IsOutdated() then return end
     if W.MyRole() ~= "officer" or not W.PhaseActive() or not W.IsMasterLooter() then return end
     if #W.LootSlots() == 0 then return end
     panel:ClearAllPoints()
@@ -646,8 +647,10 @@ end
 ---------------------------------------------------------------------------
 local ev = CreateFrame("Frame")
 W.lootEvents = ev
+function W.HideLootPanel() panel:Hide(); giveMenu:Hide(); if W.rollPopup then W.rollPopup:Hide() end end
 for _, e in ipairs({ "LOOT_OPENED", "LOOT_SLOT_CLEARED", "LOOT_CLOSED", "CHAT_MSG_SYSTEM", "CHAT_MSG_LOOT" }) do ev:RegisterEvent(e) end
 ev:SetScript("OnEvent", function(_, event, msg)
+    if W.IsOutdated() and event ~= "LOOT_CLOSED" then return end
     local ok, err = pcall(function()
         if event == "LOOT_OPENED" then W.ShowLootPanel()
         elseif event == "LOOT_SLOT_CLEARED" then C_Timer.After(0.1, W.RedrawLoot)

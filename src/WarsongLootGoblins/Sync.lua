@@ -9,6 +9,7 @@ function W.Err(msg) W.Print("|cffff4040error, please screenshot:|r " .. tostring
 function W.Debug(msg) if W.debug then W.Print("|cff888888[debug] " .. tostring(msg) .. "|r") end end
 -- Comm.lua reports handler errors through W.Debug; make them always visible
 function W.Dispatch(cmd, data, from, channel)
+    if W.IsOutdated() then return end   -- an outdated client takes no part until it's updated
     W.Debug("<- " .. cmd .. " from " .. tostring(from) .. " (" .. #data .. " bytes)")
     local h = W.handlers[cmd]
     if not h then return end
@@ -25,13 +26,31 @@ local function vnum(v)
     return tonumber(a) * 10000 + tonumber(b) * 100 + (tonumber(c) or 0)
 end
 W.VersionNumber = vnum
-local toldOld, warnedOld = {}, false
+local toldOld = {}
+
+-- An officer runs a newer version: this one is outdated and stops working (no messages in or out, the window only
+-- says to update) until it's updated. Remembered across logins in db.newer, forgotten once we're on that version.
+function W.IsOutdated()
+    local n = W.db and W.db.newer
+    return n ~= nil and vnum(n.v) > vnum(W.VERSION)
+end
+
+function W.OutdatedText()
+    local n = W.db and W.db.newer or {}
+    return "This version is outdated (you have " .. W.VERSION .. ", officer " .. tostring(n.by) .. " has " ..
+        tostring(n.v) .. "). Update it with WowUp (or the zip from Discord), then restart the game."
+end
+
 function W.SeenVersion(from, ver)
     if vnum(ver) > vnum(W.VERSION) then
-        if not warnedOld and W.IsOfficer(from) then
-            warnedOld = true
-            W.Print("|cffffff00is outdated|r (you have " .. W.VERSION .. ", officer " .. from .. " has " .. tostring(ver) ..
-                "). Update it with WowUp (or get the new zip from Discord).")
+        if not W.db or not W.IsOfficer(from) then return end
+        local was = W.IsOutdated()
+        if not W.db.newer or vnum(ver) > vnum(W.db.newer.v) then
+            W.db.newer = { v = tostring(ver):match("^[%d%.]+") or "?", by = from }
+        end
+        if not was then
+            W.Print("|cffff4040" .. W.OutdatedText() .. "|r")
+            if W.OnOutdated then W.OnOutdated() end
         end
     elseif vnum(ver) < vnum(W.VERSION) and W.MyRole() == "officer" and not toldOld[from] then
         toldOld[from] = true
@@ -586,7 +605,7 @@ end
 ---------------------------------------------------------------------------
 function W.CanSetContent()
     if W.MyRole() ~= "officer" then return false, "Only officers choose the phase." end
-    if W.Phase and W.Phase() then return false, "A phase is running. Reset (test) first to switch." end
+    if W.Phase and W.Phase() then return false, "A phase is running: the guild stays on it until the phase ends." end
     return true
 end
 
@@ -702,36 +721,6 @@ H.CONTENT = function(data, from)
     if not d then return end
     W.LearnDef(d, from)
     W.ApplyContent(d.id, tonumber(t), from)
-end
-
----------------------------------------------------------------------------
--- TEST ONLY: wipe everything (this client, or every client when an officer asks)
----------------------------------------------------------------------------
-function W.ResetLocal()
-    -- the guild's rank choice and the items officers added aren't loot data: keep them
-    local old = WarsongLootGoblinsDB or {}
-    WarsongLootGoblinsDB = { ranks = old.ranks, extras = old.extras }
-    W.status = { known = false, waiting = false }
-    if W.sim then wipe(W.sim.players); if W.sim.seen then wipe(W.sim.seen) end; W.sim.phase, W.sim.auth, W.sim.cleared = nil, nil, nil end
-    W.InitDB()
-    odb()
-    W.ScanRoster()
-    if W.InvalidateRankings then W.InvalidateRankings() end
-    W.view = "mine"
-    if W.Redraw then W.Redraw() end
-end
-
-function W.ResetEveryone()
-    if W.MyRole() ~= "officer" then return end
-    W.Send("RESET", tostring(now()), "GUILD")
-    W.ResetLocal()
-    W.Print("reset for everyone (test).")
-end
-
-H.RESET = function(data, from)
-    if not W.IsOfficer(from) then return end
-    W.ResetLocal()
-    W.Print(from .. " reset Warsong Loot Goblins for everyone (test).")
 end
 
 ---------------------------------------------------------------------------
@@ -1041,6 +1030,7 @@ function W.StartComms()
     if started then return end
     started = true
     W.myName = W.CharKey()
+    if W.db.newer and not W.IsOutdated() then W.db.newer = nil end   -- updated since
     if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then pcall(C_ChatInfo.RegisterAddonMessagePrefix, W.PREFIX) end
     odb()
     local ev = W.eventFrame

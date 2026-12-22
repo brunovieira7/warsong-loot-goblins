@@ -862,39 +862,6 @@ function W.DrawContentPicker(officer)
     if officer and W.CanSetContent() then pick:Enable() else pick:Disable(); pickMenu:Hide() end
 end
 
----------------------------------------------------------------------------
--- TEST ONLY: reset
----------------------------------------------------------------------------
-local reset = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-reset:SetSize(92, 22)
-reset:SetPoint("BOTTOMLEFT", 12, 12)
-reset:SetText("|cffff6060Reset (test)|r")
-reset:SetScript("OnEnter", function(self)
-    textTooltip(self, "Reset (test only)", "Wipes everything Warsong Loot Goblins saved: lists, submissions, phase, loot log." ..
-        (W.MyRole() == "officer" and "\nAs an officer you can also reset every guild member's addon." or ""))
-end)
-reset:SetScript("OnLeave", hideTooltip)
-reset:SetScript("OnClick", function()
-    if not StaticPopup_Show then W.ResetLocal() return end
-    if W.MyRole() == "officer" then StaticPopup_Show("WLG_RESET_OFFICER") else StaticPopup_Show("WLG_RESET_SELF") end
-end)
-f.reset = reset
-if StaticPopupDialogs then
-    StaticPopupDialogs["WLG_RESET_SELF"] = {
-        text = "Reset Warsong Loot Goblins on this client?\n\nYour lists, submission and phase data here are wiped.",
-        button1 = "Reset", button2 = "Cancel",
-        OnAccept = function() W.ResetLocal() end,
-        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
-    }
-    StaticPopupDialogs["WLG_RESET_OFFICER"] = {
-        text = "Reset Warsong Loot Goblins (test)?\n\n\"Everyone\" wipes it for every guild member online with the addon, you included.\n\"Just me\" wipes this client only.",
-        button1 = "Everyone", button2 = "Cancel", button3 = "Just me",
-        OnAccept = function() W.ResetEveryone() end,
-        OnAlt = function() W.ResetLocal() end,
-        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
-    }
-end
-
 -- shared bits for OfficerUI.lua
 W.ui = { frame = f, content = content, panel = panel, rotate = W.rotate, leftHeadArrow = ARROW, backdrop = backdrop, classHex = classHex,
     textTooltip = textTooltip, hideTooltip = hideTooltip, itemInfo = itemInfo, showItemTooltip = showItemTooltip,
@@ -1049,7 +1016,13 @@ local function redraw()
     if not W.me then return end
     local role, rankName = W.MyRole()
     if role ~= "officer" and role ~= "raider" then layoutTabs({}) end
-    if role == "loading" then
+    if W.IsOutdated() then
+        layoutTabs({}); content:Hide()
+        f.notice:SetText("|cffff4040Please update Warsong Loot Goblins|r\n\n|cffcccccc" .. W.OutdatedText() ..
+            "\n\nUntil then it doesn't send or show anything.|r")
+        f.notice:Show(); f.sub:SetText("")
+        return
+    elseif role == "loading" then
         content:Hide(); f.notice:SetText("Loading guild info..."); f.notice:Show(); f.sub:SetText("")
         return
     elseif role == "none" then
@@ -1108,5 +1081,12 @@ end
 f:SetScript("OnHide", function() specMenu:Hide(); np:Hide() end)
 
 function W.OnReady()
+    if W.IsOutdated() then W.Print("|cffff4040" .. W.OutdatedText() .. "|r") return end
     W.Print(W.VERSION .. " loaded. Type |cffffff00/wlg|r to open.")
+end
+
+-- an officer has a newer version: close what this one shows
+function W.OnOutdated()
+    if W.HideLootPanel then W.HideLootPanel() end
+    if f:IsShown() then W.Redraw() end
 end

@@ -7,11 +7,14 @@ next to the loot window with the right winner, ties go to /roll, awards are logg
 Full requirements, every decision the owner made, and the build log: `docs/SPEC.md` (read it before changing behaviour).
 Local, uncommitted setup (game paths, account, push details): `CLAUDE.local.md`, if present.
 
-## Status (v0.9.0, 22 Dec 2026)
+## Status (v1.0.0, 22 Dec 2026: live for the guild)
 
 - Built: lists + submissions + LOCKED state, officer sync, PHASE + rankings, late joiners, phase picker
-  (built-in Phase 1: Hyjal Summit and Ragefire Chasm (test), plus phases officers make), START RAID attendance, master loot panel with ties/rolls,
-  awards, loot log with Undo, manual give, version check, test Reset.
+  (built-in Phase 1: Hyjal Summit, plus phases officers make), START RAID attendance, master loot panel with ties/rolls,
+  awards, loot log with Undo, manual give, version check (an officer on a newer version locks older clients: they only
+  show "please update").
+- v1.0.0 removed every test tool from the addon (Ragefire Chasm phase, Reset, RESET, `/wlg dev`, `/wlg sim`); the
+  harness loads them from `tools/testkit/TestKit.lua`.
 - Verified in game (solo): window, lists, search, collapse, send/lock with a simulated officer, officer views,
   real guild roster via C_Club.
 - RFC test with a real officer (20 Dec 2026): sync, phase, panel, Give to..., Undo and manual give worked. Fixed after
@@ -21,7 +24,8 @@ Local, uncommitted setup (game paths, account, push details): `CLAUDE.local.md`,
   "Starts with" on every submission, CSV export (Phase, Attendance), phases made by officers (name + raids: Hyjal,
   Onyxia, Barrow Deeps, RFC), loot/award announcements by the master looter, missed attendance given after the fact,
   traffic kept under the server's addon message limit with compression (v0.8.0, `/wlg traffic`), officers add items
-  by ID in the Items tab, rogues see one-hand axes and druids polearms, drag and drop in My lists (v0.9.0).
+  by ID in the Items tab, rogues see one-hand axes and druids polearms, drag and drop in My lists (v0.9.0), outdated
+  lock (v1.0.0).
 
 ## Layout
 
@@ -29,6 +33,7 @@ Local, uncommitted setup (game paths, account, push details): `CLAUDE.local.md`,
 src/WarsongLootGoblins/   the addon (what gets copied to Interface\AddOns\WarsongLootGoblins)
 src/WarsongLootGoblins/Libs/   LibStub (public domain) + LibDeflate (zlib license), loaded first by the .toc
 tools/harness.py          test harness: several fake WoW clients exchanging real addon messages (lupa)
+tools/testkit/TestKit.lua test-only: RFC test phase, ResetLocal, /wlg dev + /wlg sim (harness loads it; never shipped)
 tools/gen_data.py         builds src/.../Data.lua from tools/items.txt
 tools/items.txt           loot tables per phase ("@content|id|name|raid" then "boss|id|name|type|slot|flags")
 tools/requirements.txt    lupa, luaparser
@@ -41,7 +46,7 @@ deploy.ps1                copy src into the game's AddOns folder and verify hash
 
 ```powershell
 pip install -r tools/requirements.txt
-python tools/harness.py src/WarsongLootGoblins      # must end with "0 failures" (346 checks)
+python tools/harness.py src/WarsongLootGoblins      # must end with "0 failures" (368 checks)
 python tools/gen_data.py tools/items.txt src/WarsongLootGoblins/Data.lua   # after editing items.txt
 .\deploy.ps1                                         # copy into Interface\AddOns (path: -AddOns, deploy.local.txt or default)
 ```
@@ -92,17 +97,17 @@ act on; confirmation popups for anything that changes shared data; English UI.
 
 | File | Role |
 |---|---|
-| Data.lua | `WLG_DATA.contents` = the RAIDS (generated: Hyjal 238 items, Onyxia 20, Barrow Deeps 119 incl. the bosses behind the Watchers door, RFC). Officers add more in game (`db.extras`, Sync.lua `W.ApplyExtras` puts them into the bosses' item lists). `WLG_DATA.bosses/raid` = the current phase's raids' bosses / the phase name. |
+| Data.lua | `WLG_DATA.contents` = the RAIDS (generated: Hyjal 238 items, Onyxia 20, Barrow Deeps 119 incl. the bosses behind the Watchers door). Officers add more in game (`db.extras`, Sync.lua `W.ApplyExtras` puts them into the bosses' item lists). `WLG_DATA.bosses/raid` = the current phase's raids' bosses / the phase name. |
 | Core.lua | version, specs, class usability (`W.CanUse`), item index (`W.raidById`), phases = named bundles of raids (`W.contentById`: `W.BUILTIN_PHASES` + `db.defs`), rank roles (`W.RankRole`), saved DB, per-phase lists (`W.UseContent`, `W.me` proxy), events, slash. |
 | Comm.lua | prefix `WLGoblins`, `W.PROTO`, chunking, send queue (fast + bulk lanes, paced under the server limit), compression (LibDeflate), lockdown retry, reassembly, `W.Dispatch`. |
-| Sync.lua | roster, officer check, submissions (SUB/Q/ST/CLR), officer sync (HI/DIG/REC/TOMB), version check (OLD), phase picker (CONTENT), items officers add (ITEMS), test reset (RESET). |
+| Sync.lua | roster, officer check, submissions (SUB/Q/ST/CLR), officer sync (HI/DIG/REC/TOMB), version check (OLD) and outdated lock (`W.IsOutdated`, `db.newer`), phase picker (CONTENT), items officers add (ITEMS). |
 | Phase.lua | phase snapshot, rankings/scores, late joiners, raids, awards, undo. |
-| UI.lua | main window, My lists, tabs, phase picker, Reset button, `W.ui` helpers. |
+| UI.lua | main window, My lists, tabs, phase picker, outdated screen, `W.ui` helpers. |
 | OfficerUI.lua | Raiders/Submissions tab (requests, waiting, "Starts with" on every submission, in phase), Officer log, Attendance (+ CSV), Items (add loot by item ID), Options (bonus per raid, raid leader / raider ranks). |
 | PhaseUI.lua | Phase tab (rankings, MS/OS, search, START RAID, officer manual give). |
 | Loot.lua | master loot panel, allocation, rolls, roll popup, award recording from CHAT_MSG_LOOT, announcements (raid warning / raid / party chat; `db.announce`). |
 | LootUI.lua | Loot log tab, Undo. |
-| Dev.lua | `/wlg` slash commands incl. test tools (`dev`, `sim`). |
+| Dev.lua | `/wlg` slash commands (`debug`, `traffic`). |
 
 Scores are stored APART and only added up for display: list points `base = start - (pos - 1)` and raids attended
 (awards save both at award time). Totals are in hundredths (`sc`): `base * 100 + raids * bonus`, where `bonus` is the
@@ -129,7 +134,6 @@ defaults until then: officer = rank index 0-1, raider = rank named "Raid". Never
 | RANKS | guild or whisper | officer | `t~by~officer ranks~raider ranks` (comma lists; newest t wins); empty = "send me yours" |
 | CONTENT | guild | officer | `t@<phase def>` switch the guild to that phase (newest t wins) |
 | PDEF | guild | officer | phase def `id~t~by~name~raid,raid~deleted` (newest t per id wins; built-ins never change) |
-| RESET | guild | officer | TEST ONLY: wipe every client |
 | PSNAP / PSYNC | guild or whisper | officer / anyone | snapshot `pid~t~by~rev~cid~bonus~bonusT ^ P<rec~start> ^ R<raid> ^ A<award> ^ U<undone id> ^ D<phase def>`; a client asks ONE officer (PSYNC, 60 s wait) and holds phase changes until it arrives |
 | PADD / PDEL | guild | officer | `pid^rev^record~start` / `pid^rev^name` |
 | REQ / AUTH | whisper / guild | raider / officer | late-join request / `name~t` |
@@ -142,26 +146,23 @@ defaults until then: officer = rank index 0-1, raider = rank named "Raid". Never
 When changing a payload format: bump `W.PROTO` in Comm.lua (old clients then ignore us; `OLD` still tells them to
 update) and `W.VERSION` in Core.lua + the .toc `## Version`.
 
-## Test tools (in game, local only)
+## Commands and test tools
 
-`/wlg dev officer` (officer screens on this client only), `/wlg dev unlock`, `/wlg dev resetphase`, `/wlg dev lootwin`
-(pretend loot window), `/wlg debug` (print traffic), `/wlg traffic` (frames sent, throttle waits, drops, compression), `/wlg sim officer|raider|again|clear|phase|ask|letin|raid|award|reset`.
-Fake players never send anything to the real guild.
+In game: `/wlg` (window), `/wlg debug` (print traffic), `/wlg traffic` (frames sent, throttle waits, drops,
+compression). Since v1.0.0 there are no test tools in the addon: `/wlg dev officer|unlock|resetphase|lootwin` and
+`/wlg sim officer|raider|again|clear|phase|ask|letin|raid|award|reset`, the RFC test phase and `W.ResetLocal` exist only
+in `tools/testkit/TestKit.lua`, which the harness loads after the addon (`Client(..., testkit=False)` for the release
+build). Fake players never send anything to a real guild.
 
-## Test plan with a real officer (RFC)
+## Live (since v1.0.0)
 
-Both on the same version. Reset (test) -> Everyone; officer picks Phase 2: Ragefire Chasm; both make lists (same first
-item to force a tie) and send; officer starts the phase; party with master loot on the officer; START RAID; kill a boss,
-officer opens loot: Award / Start roll / Give to...; check Loot log on both. `/wlg debug` on both clients.
-
-## Before releasing to the guild
-
-- Remove the Reset (test) button and the RESET message, the built-in Ragefire Chasm (test) phase, and gate or delete the
-  `dev`/`sim` commands.
-- END PHASE (start the next raid tier's phase; spec item 9, deferred).
+- Outdated lock: an officer on a newer version makes every older client stop (nothing sent or handled, window shows
+  only "please update"). Deploy to the game and publish the release TOGETHER: an officer logging in with an unpublished
+  version locks the guild out until the release is up.
+- No Reset any more, and END PHASE isn't built yet (spec item 9): once a phase starts there is no way to end it.
 - Distribution: GitHub releases installed with WowUp (no CurseForge). The repo must be PUBLIC for raiders' WowUp to
-  see it (a private repo needs a personal access token in every client). The outdated-client message says to update
-  with WowUp (or the zip from Discord).
+  see it (a private repo needs a personal access token in every client). The outdated message says to update with
+  WowUp (or the zip from Discord).
 
 ## Releases (WowUp)
 

@@ -380,16 +380,3 @@ Trash|278992|Barrow Bastion|Shield|Off Hand|
 Trash|279511|Rootsilk Cuffs|Cloth|Wrist|
 Trash|279512|Ring of Feral Hunger|Ring|Finger|
 Trash|278991|Ancient Verdict|Mace2H|Two-Hand|
-@content|rfc|Ragefire Chasm (test)|Ragefire Chasm
-Oggleflint|272996|Trogg Scepter|Mace1H|Main Hand|
-Oggleflint|272999|Barbaric Crossbow|Crossbow|Ranged|
-Oggleflint|272998|Bone Knuckles|Fist|One-Hand|
-Taragaman the Hungerer|14149|Subterranean Cape|Cloak|Back|
-Taragaman the Hungerer|14148|Crystalline Cuffs|Cloth|Wrist|
-Taragaman the Hungerer|14145|Cursed Felblade|Sword1H|One-Hand|
-Jergosh the Invoker|14147|Cavedweller Bracers|Mail|Wrist|
-Jergosh the Invoker|14150|Robe of Evocation|Cloth|Chest|
-Jergosh the Invoker|14151|Chanting Blade|Dagger|One-Hand|
-Bazzalan|273003|Searing Dagger|Dagger|Main Hand|
-Bazzalan|273005|Satyrskin Cloak|Cloak|Back|
-Bazzalan|273007|Chasm Walkers|Leather|Feet|

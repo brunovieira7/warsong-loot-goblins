@@ -173,3 +173,20 @@ thats the description of what we need to do. keep it. tell me if you have any qu
   edges, dropping on the other list's tab moves it to the end of that list; the arrows stay. W.MoveTo, W.MoveToList.
   "Cloak of the Verdant Force" reported missing: no such item in any source; Cloak of the Verdant Conclave (Council of
   Thorns) was missing in 0.8.0 and is in 0.8.1. 346 checks.
+
+## Decisions round 8 (2026-12-22): going live
+- Owner: "we are going live. remove all the tests (ragefire chasm and nuke buttons) also make it unusable if version is
+  outdated (just show a message to update)".
+- Removed from the addon: the Ragefire Chasm (test) phase and its loot table, the Reset (test) button, the RESET message
+  (an officer on 0.9 can no longer wipe 1.0 clients), and the `/wlg dev` / `/wlg sim` commands. They live on in
+  `tools/testkit/TestKit.lua`, which only the harness loads (never shipped). `/wlg debug` and `/wlg traffic` stay.
+- Saves from 0.9 that were on the RFC test move to Phase 1: Hyjal Summit, dropping that test's submissions, requests and
+  running phase; Hyjal lists are kept. Phases officers made lose the RFC raid (ones with only RFC are hidden).
+- Outdated: when an officer (any version check uses the frame header, so every message counts) runs a newer version,
+  this client is outdated: it sends nothing, ignores every message, shows no loot panel or roll popup, and the window
+  only says to update with WowUp and restart. Remembered in `db.newer` across logins until the client is on that
+  version or later. A raider's newer version doesn't count. Consequence: an officer must not run a version before it's
+  published (deploy and release together), or the guild is locked out until the release is up.
+- With Reset gone there is no way to end a phase yet: END PHASE (spec item 9) is still to do.
+
+- 2026-12-22 v1.0.0 (PROTO 7, unchanged: no message format changed): the above. 368 checks.

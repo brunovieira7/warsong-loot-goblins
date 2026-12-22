@@ -142,6 +142,7 @@ W.Pack, W.Unpack = packData, unpackData
 
 -- Send(cmd, data, "GUILD") or Send(cmd, data, "WHISPER", "First Last")
 function W.Send(cmd, data, chan, target)
+    if W.IsOutdated and W.IsOutdated() then return end   -- outdated: silent until updated
     data = data or ""
     if chan == "WHISPER" then
         local key = W.NameKey(target)

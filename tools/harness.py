@@ -5,6 +5,8 @@ from lupa import LuaRuntime
 
 ADDON = sys.argv[1]
 FILES = [l.strip().replace("\\", "/") for l in open(os.path.join(ADDON, "WarsongLootGoblins.toc"), encoding="utf-8") if l.strip().endswith(".lua")]
+# test-only extras (Ragefire Chasm test phase, ResetLocal, /wlg dev and /wlg sim), never shipped
+TESTKIT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testkit", "TestKit.lua")
 CLASS_IDS = {"WARRIOR": 1, "PALADIN": 2, "HUNTER": 3, "ROGUE": 4, "PRIEST": 5, "SHAMAN": 7, "MAGE": 8, "WARLOCK": 9, "DRUID": 11}
 
 STUBS = r'''
@@ -178,7 +180,8 @@ clients = {}
 REALM = "-Testrealm"
 
 class Client:
-    def __init__(self, first, last, cls, rank_name, rank_index, version=None, online=True):
+    def __init__(self, first, last, cls, rank_name, rank_index, version=None, online=True, testkit=True):
+        self.testkit = testkit
         self.name = f"{first} {last}"
         self.online = online
         self.cls, self.rank_name, self.rank_index = cls, rank_name, rank_index
@@ -199,6 +202,9 @@ class Client:
                 self.lua.execute("ITEMSRC = {} for _, ct in ipairs(WLG_DATA.contents) do for _, b in ipairs(ct.bosses) do for _, it in ipairs(b.items) do ITEMSRC[it.id] = it end end end")
             if fn == "Core.lua" and self.version:
                 self.g.WLG.VERSION = self.version
+        if self.testkit:
+            self.g.load(open(TESTKIT, encoding="utf-8").read(), "@TestKit.lua")("WarsongLootGoblins", self.lua.table())
+            self.lua.execute("for _, ct in ipairs(WLG_DATA.contents) do for _, b in ipairs(ct.bosses) do for _, it in ipairs(b.items) do ITEMSRC[it.id] = it end end end")
         self.W = self.g.WLG
         self.loaded = True
 
@@ -440,6 +446,19 @@ V = clients["V"] = Client("Old", "Timer", "MAGE", "Raid", 3, version="0.1.9")
 V.login(); refresh_rosters(); advance(8)
 check(any("outdated" in p and "WowUp" in p for p in V.prints()), "outdated client told to update with WowUp")
 check(not any("outdated" in p for p in R.prints()), "current client not told")
+check(V.W.IsOutdated() and V.W.db.newer.by == "Selwyn Marsh", "outdated client remembers which officer is newer")
+V.slash("")
+check(V.W.frame.notice.__shown and "Please update" in V.W.frame.notice.__text and not V.W.frame.content.__shown
+      and not any(t.__shown for t in lst(V.W.frame.tabs)), "outdated window: only the update message, no tabs")
+V.slash("")
+V.lua.execute("OUTBOX = {}"); V.lua.execute("WLG.Send('Q', '', 'WHISPER', 'Selwyn Marsh')"); advance(2)
+check(len(lst(V.g.OUTBOX)) == 0 and V.W.QueueDepth() == 0, "outdated client sends nothing")
+V.lua.execute("WLG.me.submitted = nil"); V.lua.execute("WLG.status.known = false")
+O1.W.ClearSubmission("Old Timer"); advance(2)
+check(not V.W.status.known and V.W.db.newer is not None, "outdated client ignores the guild's messages")
+V.lua.execute("WLG.VERSION = '9.9.9'")
+check(not V.W.IsOutdated(), "updated past the officer's version: usable again")
+V.lua.execute("WLG.VERSION = '0.1.9'")
 
 # lockdown: frames wait, then go
 R.lua.execute("LOCKDOWN = true")
@@ -973,16 +992,10 @@ O.W.RedrawLoot(); hover_all(O, "officer with loot panel")
 mig = O.lua.eval("(function() local db = { phase = { awards = { { s10 = 492, list = 'ms' }, { s10 = 0, list = 'free' } } } }; WLG.MigrateDB(db); return db end)()")
 m1, m2 = mig.phase.awards[1], mig.phase.awards[2]
 check(m1.base == 49 and m1.raids == 2 and m1.s10 is None and m2.base == 0 and mig.phase.bonus == 10, "v0.4 awards split into list points + raids")
-# reset everyone
-O.slash("")
-O.W.frame.reset.Click(O.W.frame.reset)
-check(O.g.LASTPOPUP.which == "WLG_RESET_OFFICER", "officer reset offers Everyone / Just me")
-A.W.frame.reset.Click(A.W.frame.reset)
-check(A.g.LASTPOPUP.which == "WLG_RESET_SELF", "raider reset is this client only")
-O.g.StaticPopupDialogs["WLG_RESET_OFFICER"].OnAccept(); advance(3)
-check(all(c.W.Phase() is None and c.W.contentId == "hyjal" and not c.W.me.submitted and len(lst(c.W.me.ms)) == 0 for c in (O, A, B, C, D, E)),
-      "reset everyone: every client back to the start")
-check(any("reset Warsong Loot Goblins for everyone" in x for x in A.prints()), "raider told about the reset")
+# no more reset (1.0): no button, and an officer's RESET (from a 0.9 client) wipes nothing
+check(O.lua.eval("rawget(WLG.frame, 'reset') == nil and WLG.ResetEveryone == nil and WLG.handlers.RESET == nil"), "no Reset button or RESET message")
+O.lua.execute("WLG.Send('RESET', '1', 'GUILD')"); advance(3)
+check(A.W.Phase() is not None and len(lst(A.W.Phase().awards)) == 3, "an officer's RESET is ignored")
 errs = [x for x in sum((c.prints() for c in clients.values()), []) if "error" in x]
 check(not errs, "no errors printed (loot): " + "; ".join(errs[:3]))
 
@@ -1338,6 +1351,51 @@ check(A.W["items"][290006] is not None, "the test Reset keeps the added items")
 check(any("added Test Bracers" in r.text for r in lst(O2.W.db.olog)), "other officers' log says who added what")
 errs = [x for x in sum((c.prints() for c in clients.values()), []) if "error" in x]
 check(not errs, "no errors printed (items): " + "; ".join(errs[:3]))
+
+###########################################################################
+# Part 11: the release build (no test kit): no test phase or test commands, old saves, the outdated lock
+###########################################################################
+clients.clear()
+for fn in ("Data.lua", "Core.lua", "Dev.lua", "UI.lua", "Sync.lua"):
+    src = open(os.path.join(ADDON, fn), encoding="utf-8").read()
+    check('"rfc"' not in src and "Ragefire Chasm (test)" not in src and "sim(" not in src and "devOfficer = not" not in src, f"{fn}: no test phase or test commands")
+O = clients["O"] = Client("Selwyn", "Marsh", "PALADIN", "Officer", 1, testkit=False)
+A = clients["A"] = Client("Dorran", "Emberfist", "SHAMAN", "Raid", 3, testkit=False)
+# A's saved data from 0.9: on the Ragefire Chasm test, with its submissions and a running test phase, plus an
+# officer's phase made of RFC only and one of RFC + Onyxia
+A.load()
+A.lua.execute("""WarsongLootGoblinsDB = { content = 'rfc', contentT = 500, subs = { ['Lia Brook'] = { name = 'Lia Brook', t = 1 } },
+  state = { phase = 'PHASE', t = 1 }, phase = { pid = '1:x', cid = 'rfc', recs = {}, raids = {}, awards = {}, rev = 1 },
+  chars = { ['Dorran Emberfist'] = { spec = 'Elemental', lists = { hyjal = { ms = { 278213 }, os = {} }, rfc = { ms = { 14149 }, os = {} } } } },
+  defs = { p1 = { id = 'p1', t = 5, by = 'X', name = 'RFC only', raids = { 'rfc' } },
+           p2 = { id = 'p2', t = 6, by = 'X', name = 'Ony mix', raids = { 'rfc', 'ony' } } } }""")
+for c in (O, A): c.login()
+refresh_rosters(); advance(8)
+check({r.id for r in lst(O.g.WLG_DATA.contents)} == {"hyjal", "ony", "barrow"}, "release data: Hyjal, Onyxia, Barrow Deeps only")
+check([d.id for d in lst(O.W.PhaseList())] == ["hyjal"], "release phases: only Phase 1: Hyjal Summit built in")
+check(A.W.contentId == "hyjal" and A.W.Phase() is None and A.W.db.subs is not None and len(lst_keys(A.W.db.subs)) == 0, "a 0.9 save on the RFC test moves to Hyjal, test phase and submissions dropped")
+check(lst(A.W.me.ms) == [278213], "Hyjal lists kept")
+check(A.W.contentById["p1"] is None and A.W.contentById["p2"] is not None and lst(A.W.contentById["p2"].raids) == ["ony"], "officer phases lose the RFC raid (RFC-only ones hidden)")
+A.slash("dev officer"); A.slash("sim officer Test Officer")
+check(A.lua.eval("(WLG.MyRole())") == "raider" and not A.W.sim.players["Test Officer"] and any("commands:" in x for x in A.prints()), "no /wlg dev or /wlg sim in the release")
+A.slash("")
+check(A.lua.eval("rawget(WLG.frame, 'reset') == nil"), "no Reset button")
+A.slash("")
+# an officer on a newer version locks an older raider; a newer raider locks nobody
+N  = clients["N"]  = Client("Nova", "Lead", "MAGE", "Officer", 1, version="1.0.1", testkit=False)
+NR = clients["NR"] = Client("Newer", "Raider", "PRIEST", "Raid", 3, version="1.0.2", testkit=False)
+N.login(); NR.login(); refresh_rosters(); advance(10)
+check(A.W.IsOutdated() and O.W.IsOutdated() and not N.W.IsOutdated(), "an officer on a newer version: everyone older is outdated")
+check(A.W.db.newer.v == "1.0.1" and A.W.db.newer.by == "Nova Lead", "a raider's newer version doesn't count, the officer's does")
+check(any("outdated" in x for x in A.prints()), "told in chat")
+O.lua.execute("OUTBOX = {}"); O.W.Redraw()
+check(O.W.frame.notice.__shown and not O.W.frame.content.__shown, "an outdated officer's window only says to update")
+O.lua.execute("WarsongLootGoblinsLoot:Show(); WLG.rollPopup:Show(); WLG.OnOutdated()")
+check(not O.g.WarsongLootGoblinsLoot.__shown and not O.W.rollPopup.__shown, "going outdated closes the loot panel and roll popup")
+O.lua.execute("WLG.eventFrame.__scripts.OnEvent(WLG.eventFrame, 'CHAT_MSG_ADDON', 'WLGoblins', '7\t1.0.1\tROLL\tab\t1\t1\t17068~30~Dorran Emberfist', 'RAID', 'Nova Lead')")
+check(not O.W.rollPopup.__shown, "no roll popup when outdated")
+errs = [x for x in sum((c.prints() for c in clients.values()), []) if "error" in x]
+check(not errs, "no errors printed (release): " + "; ".join(errs[:3]))
 
 print("\n%d failures" % len(fails))
 sys.exit(1 if fails else 0)
