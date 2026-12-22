@@ -190,3 +190,7 @@ thats the description of what we need to do. keep it. tell me if you have any qu
 - With Reset gone there is no way to end a phase yet: END PHASE (spec item 9) is still to do.
 
 - 2026-12-22 v1.0.0 (PROTO 7, unchanged: no message format changed): the above. 368 checks.
+- 2026-12-22 v1.0.1: owner: "did you put onyxias head? its a quest that gives items". Head of Onyxia (18423, the
+  Alliance head; Victory for the Alliance) added under Onyxia as a quest item every class can list; its tooltip names
+  the rewards (Onyxia Blood Talisman, Dragonslayer's Signet, Onyxia Tooth Pendant; from DungeonJournal). The head is
+  what drops and gets master-looted, so it's the head that's ranked. items.txt gained a `note=` flag. 369 checks.

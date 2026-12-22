@@ -260,6 +260,7 @@ Onyxia|279031|Corrupted Helm of the Warden|Token|Head|classes=HUNTER,MAGE,DRUID
 Onyxia|279032|Corrupted Helm of the Sentinel|Token|Head|classes=PALADIN,ROGUE,PRIEST
 Onyxia|279033|Corrupted Helm of the Harbinger|Token|Head|classes=WARRIOR,SHAMAN,WARLOCK
 Onyxia|279047|Black Court Bindings|Cloth|Wrist|
+Onyxia|18423|Head of Onyxia|Quest|Quest: neck, ring or trinket|note=Starts Victory for the Alliance. The winner picks one reward: Onyxia Blood Talisman (trinket), Dragonslayer's Signet (ring) or Onyxia Tooth Pendant (neck).
 @content|barrow|Barrow Deeps|Barrow Deeps
 Chillhowl|18204|Eskhandar's Pelt|Cloak|Back|
 Chillhowl|278555|Deepscar Knucklebreaker|Mace1H|One-Hand|

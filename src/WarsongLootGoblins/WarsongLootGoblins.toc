@@ -2,7 +2,7 @@
 ## Title: Warsong Loot Goblins
 ## Notes: Guild raid loot lists: rank your main spec and off spec wishes, submit them to officers, see who's next in line on each drop, master loot with ties and rolls, loot log. /wlg
 ## Author: Warsong Loot Goblins (built with Claude)
-## Version: 1.0.0
+## Version: 1.0.1
 ## SavedVariables: WarsongLootGoblinsDB
 ## IconTexture: Interface\AddOns\WarsongLootGoblins\icon
 

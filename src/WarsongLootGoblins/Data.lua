@@ -6,6 +6,7 @@
 -- Umbrinoth, unknown boss, trash) from the wowtbc.gg Forever loot tables; ids from Wowhead Forever search.
 -- 22 Dec 2026: checked against the DungeonJournal addon's raid loot: + Armplates of Dominion and Pauldrons of
 -- Shattered Summits (Umbrinoth), Gray Druid Moose Mount (The Wild King); Dreambound Cache items under Nythus.
+-- Head of Onyxia (Alliance quest item; rewards from DungeonJournal's Victory for the Alliance).
 WLG_DATA = WLG_DATA or {}
 WLG_DATA.contents = {
   { id = "hyjal", name = "Hyjal Summit", raid = "Hyjal Summit", bosses = {
@@ -298,6 +299,7 @@ WLG_DATA.contents = {
       { id = 279032, name = "Corrupted Helm of the Sentinel", type = "Token", slot = "Head", classes = { "PALADIN", "ROGUE", "PRIEST" } },
       { id = 279033, name = "Corrupted Helm of the Harbinger", type = "Token", slot = "Head", classes = { "WARRIOR", "SHAMAN", "WARLOCK" } },
       { id = 279047, name = "Black Court Bindings", type = "Cloth", slot = "Wrist" },
+      { id = 18423, name = "Head of Onyxia", type = "Quest", slot = "Quest: neck, ring or trinket", note = "Starts Victory for the Alliance. The winner picks one reward: Onyxia Blood Talisman (trinket), Dragonslayer's Signet (ring) or Onyxia Tooth Pendant (neck)." },
     } },
   } },
   { id = "barrow", name = "Barrow Deeps", raid = "Barrow Deeps", bosses = {

@@ -59,6 +59,7 @@ local function showItemTooltip(owner, item)
     else GameTooltip:SetHyperlink("item:" .. item.id) end
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine("Drops from: " .. item.boss, 0.8, 0.8, 0.8)
+    if item.note then GameTooltip:AddLine(item.note, 1, 0.82, 0, true) end
     if item.x then GameTooltip:AddLine("Not on Wowhead's Hyjal loot guide (seen in other trackers).", 1, 0.6, 0.2, true) end
     if item.extra then GameTooltip:AddLine("Added by " .. tostring(item.by) .. " (officer).", 0.6, 0.8, 1, true) end
     GameTooltip:Show()

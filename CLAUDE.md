@@ -46,7 +46,7 @@ deploy.ps1                copy src into the game's AddOns folder and verify hash
 
 ```powershell
 pip install -r tools/requirements.txt
-python tools/harness.py src/WarsongLootGoblins      # must end with "0 failures" (368 checks)
+python tools/harness.py src/WarsongLootGoblins      # must end with "0 failures" (369 checks)
 python tools/gen_data.py tools/items.txt src/WarsongLootGoblins/Data.lua   # after editing items.txt
 .\deploy.ps1                                         # copy into Interface\AddOns (path: -AddOns, deploy.local.txt or default)
 ```
@@ -97,7 +97,7 @@ act on; confirmation popups for anything that changes shared data; English UI.
 
 | File | Role |
 |---|---|
-| Data.lua | `WLG_DATA.contents` = the RAIDS (generated: Hyjal 238 items, Onyxia 20, Barrow Deeps 119 incl. the bosses behind the Watchers door). Officers add more in game (`db.extras`, Sync.lua `W.ApplyExtras` puts them into the bosses' item lists). `WLG_DATA.bosses/raid` = the current phase's raids' bosses / the phase name. |
+| Data.lua | `WLG_DATA.contents` = the RAIDS (generated: Hyjal 238 items, Onyxia 21 (incl. the Head of Onyxia quest item), Barrow Deeps 119 incl. the bosses behind the Watchers door). Officers add more in game (`db.extras`, Sync.lua `W.ApplyExtras` puts them into the bosses' item lists). `WLG_DATA.bosses/raid` = the current phase's raids' bosses / the phase name. |
 | Core.lua | version, specs, class usability (`W.CanUse`), item index (`W.raidById`), phases = named bundles of raids (`W.contentById`: `W.BUILTIN_PHASES` + `db.defs`), rank roles (`W.RankRole`), saved DB, per-phase lists (`W.UseContent`, `W.me` proxy), events, slash. |
 | Comm.lua | prefix `WLGoblins`, `W.PROTO`, chunking, send queue (fast + bulk lanes, paced under the server limit), compression (LibDeflate), lockdown retry, reassembly, `W.Dispatch`. |
 | Sync.lua | roster, officer check, submissions (SUB/Q/ST/CLR), officer sync (HI/DIG/REC/TOMB), version check (OLD) and outdated lock (`W.IsOutdated`, `db.newer`), phase picker (CONTENT), items officers add (ITEMS). |
