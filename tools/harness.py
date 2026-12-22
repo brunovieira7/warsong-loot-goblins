@@ -1036,7 +1036,8 @@ for c in (O, A): c.login()
 refresh_rosters(); advance(8)
 check({r.id for r in lst(O.g.WLG_DATA.contents)} == {"hyjal", "ony", "barrow", "rfc"}, "four raids in the data (Onyxia, Barrow Deeps added)")
 check(O.lua.eval("(function() for _, c in ipairs(WLG_DATA.contents) do for _, b in ipairs(c.bosses) do for _, it in ipairs(b.items) do if it.id == 280212 then return c.id .. '|' .. b.name end end end end end)()") == "hyjal|The Wild King", "Band of Fallen Ambition drops from The Wild King")
-check(O.lua.eval("(function() local n = 0 for _, c in ipairs(WLG_DATA.contents) do if c.id == 'barrow' then for _, b in ipairs(c.bosses) do if b.name == 'Umbrinoth' then n = #b.items end end end end return n end)()") == 22, "Barrow Deeps has Umbrinoth (22 items)")
+check(O.lua.eval("(function() local n = 0 for _, c in ipairs(WLG_DATA.contents) do if c.id == 'barrow' then for _, b in ipairs(c.bosses) do if b.name == 'Umbrinoth' then n = #b.items end end end end return n end)()") == 24, "Barrow Deeps has Umbrinoth (24 items)")
+check(O.lua.eval("WLG.items[278685] and WLG.items[278685].boss") == "Umbrinoth" and O.lua.eval("WLG.items[278395].boss") == "Nythus the Dreambound", "DungeonJournal fixes: Armplates of Dominion (Umbrinoth), cache items under Nythus")
 O.slash(""); O.W.Redraw()
 pk = O.W.frame.pick; pk.Click(pk)
 newb = [b for b in lst(O.W.frame.pickMenu.buttons) if b.__shown and not b.cid]
@@ -1211,6 +1212,109 @@ O.slash("traffic")
 check(any("frames sent" in x for x in O.prints()) and any("after compression" in x for x in O.prints()), "/wlg traffic reports")
 errs = [x for x in sum((c.prints() for c in clients.values()), []) if "error" in x]
 check(not errs, "no errors printed (traffic): " + "; ".join(errs[:3]))
+
+###########################################################################
+# Part 10: class rules (rogue axes, druid polearms) and items officers add by ID
+###########################################################################
+clients.clear()
+O  = clients["O"]  = Client("Selwyn", "Marsh", "PALADIN", "Officer", 1)
+O2 = clients["O2"] = Client("Mira", "Oak", "DRUID", "Officer", 1, online=False)
+A  = clients["A"]  = Client("Dorran", "Emberfist", "ROGUE", "Raid", 3)
+L  = clients["L"]  = Client("Late", "Comer", "MAGE", "Raid", 3, online=False)
+for c in (O, A): c.login()
+refresh_rosters(); advance(8)
+check(A.lua.eval("WLG.CanUse(WLG.items[17068], 'ROGUE')"), "rogues see Deathbringer (one-hand axe)")
+check(A.lua.eval("WLG.CanUse(WLG.items[278202], 'DRUID')"), "druids see polearms (Dreampiercer)")
+check(not A.lua.eval("WLG.CanUse(WLG.items[17068], 'PRIEST')"), "priests still don't see axes")
+# items the game knows that our tables don't: a ring, a plate bracer, one still loading from the server
+GAME_ITEMS = """
+local function patch(W)
+  local inst, inf = W.GetItemInfoInstant, W.GetItemInfo
+  local NEW = { [290002] = { "Test Band", 4, 0, "INVTYPE_FINGER" }, [290006] = { "Test Bracers", 4, 4, "INVTYPE_WRIST" },
+    [290003] = { "Officer Two Cloak", 4, 1, "INVTYPE_CLOAK" }, [290004] = { "Offline Axe", 2, 0, "INVTYPE_WEAPON" },
+    [290009] = { "Slow Item", 4, 2, "INVTYPE_HEAD" } }
+  W.GetItemInfoInstant = function(id) local n = NEW[id] if n then return id, "x", "y", n[4], 1, n[2], n[3] end return inst(id) end
+  W.GetItemInfo = function(id) local n = NEW[id] if n then if id == 290009 then return nil end return n[1], "link", 4 end return inf(id) end
+end
+patch(WLG)
+"""
+for c in (O, O2, A, L): c.lua.execute(GAME_ITEMS) if c.loaded else None
+info = O.lua.eval("WLG.ItemFromGame(290006)")
+check(info is not None and info.name == "Test Bracers" and info.type == "Plate" and info.slot == "Wrist", "game gives name, type, slot for an ID")
+ring = O.lua.eval("WLG.ItemFromGame(290002)")
+check(ring.type == "Ring" and ring.slot == "Finger", "a ring is a Ring")
+x, why, loading = O.lua.eval("WLG.ItemFromGame(290009)")
+check(x is None and loading and "Loading" in why, "an item the client hasn't loaded yet: wait")
+x, why = O.lua.eval("WLG.ItemFromGame(123)")
+check(x is None and "doesn't know" in why, "unknown ID refused")
+ok, why = O.lua.eval("WLG.AddExtra(17068, 'ony', 'Onyxia')")
+check(not ok and "already" in why, "an item already in the tables is refused")
+ok, why = A.lua.eval("WLG.AddExtra(290002, 'hyjal', 'The Wild King')")
+check(not ok, "raiders can't add items")
+ok, why = O.lua.eval("WLG.AddExtra(290002, 'hyjal', 'Nobody')")
+check(not ok and "boss" in why, "the boss must be one of the raid's")
+ok, e = O.lua.eval("WLG.AddExtra(290002, 'hyjal', 'The Wild King')"); advance(3)
+check(ok and A.W["items"][290002] is not None and A.W["items"][290002].boss == "The Wild King" and A.W["items"][290002].name == "Test Band", "added item reaches the raider, under its boss")
+A.slash(""); A.W.frame.search.SetText(A.W.frame.search, "test band"); A.W.Redraw()
+check(any(r.__shown and r.item and r.item.id == 290002 for r in lst(A.W.frame.left.rows)), "it shows in the raider's loot list")
+A.W.frame.search.SetText(A.W.frame.search, "")
+check(A.W.Add("ms", 290002), "raider can put it on a list")
+A.lua.execute("WLG.InitDB()")
+check(290002 in lst(A.W.me.ms), "the list keeps it after a reload")
+A.slash("")
+L.online = True; L.login(); L.lua.execute(GAME_ITEMS); refresh_rosters(); advance(8)
+check(L.W["items"][290002] is not None, "a raider who was offline gets it at login")
+O2.online = True; O2.login(); O2.lua.execute(GAME_ITEMS); refresh_rosters(); advance(8)
+check(O2.W["items"][290002] is not None, "an officer who was offline gets it at login")
+# O goes away; O2 adds one; O had added another while O2 couldn't hear (older)
+O.online = False
+ok, e3 = O2.lua.eval("WLG.AddExtra(290003, 'ony', 'Onyxia')"); advance(3)
+t3 = O2.W.db.extras[290003].t
+O.lua.execute("OUTBOX = {}; WLG.LearnExtras({ { id = 290004, t = %d, by = 'Selwyn Marsh', raid = 'ony', boss = 'Onyxia', name = 'Offline Axe', type = 'Axe1H', slot = 'One-Hand' } })" % (t3 - 10))
+O.online = True
+O.lua.execute("WLG.Send('HI', WLG.HelloPayload(), 'GUILD')"); advance(8)
+check(O.W["items"][290003] is not None and O2.W["items"][290004] is not None, "officers swap the items each lacks")
+check(A.W["items"][290003] is not None, "the raider online got the new one")
+# a live add during a phase doesn't make everyone ask for the snapshot
+A.W.SendLists(); O.W.SendLists(); advance(5); O.W.StartPhase(); advance(15)
+del FRAMELOG[:]
+O.lua.execute("WLG.LearnExtras({}); WLG.Send('ITEMS', '290008~' .. GetServerTime() .. '~Selwyn Marsh~hyjal~Bandalar~0~Live Add~Misc~', 'GUILD')"); advance(5)
+check(A.W["items"][290008] is not None and not any(f[1] == "PSYNC" for f in FRAMELOG), "a live add mid-phase: no snapshot requests")
+# removing
+ok = O.W.RemoveExtra(290002); advance(3)
+check(ok and all(c.W["items"][290002] is None for c in (O, O2, A, L)), "a removed item is gone everywhere")
+check(290002 not in lst(A.W.me.ms), "and off the raider's list")
+check(O.W.db.extras[290002].deleted, "kept as removed (so an old copy can't bring it back)")
+A.lua.execute("WLG.Send('ITEMS', '290005~' .. (GetServerTime() + 5) .. '~Dorran Emberfist~hyjal~Bandalar~0~Hack~Misc~', 'GUILD')"); advance(2)
+check(O.W["items"][290005] is None, "a raider's ITEMS is ignored")
+# the Items tab
+O.slash(""); O.W.view = "items"; O.W.Redraw()
+iv = O.W.frame.itemsView
+check(iv.__shown and not A.W.frame.tabs["items"].__shown if A.W.frame.tabs["items"] else iv.__shown, "officer sees the Items tab")
+names = [r.name.__text for r in lst(iv.rows) if r.__shown]
+check(any("Officer Two Cloak" in n for n in names) and any("Offline Axe" in n for n in names) and not any("Test Band" in n for n in names), "Items tab lists the added items: " + str(names))
+iv.idBox.SetText(iv.idBox, "290006")
+check("Test Bracers" in iv.preview.__text and "Plate" in iv.preview.__text, "typing an ID previews the item: " + iv.preview.__text)
+check(not iv.addBtn.__enabled, "Add waits for raid and boss")
+iv.raidBtn.Click(iv.raidBtn)
+rb = [b for b in lst(iv.raidMenu.buttons) if b.__shown and "Barrow" in b.text.__text][0]; rb.Click(rb)
+iv.bossBtn.Click(iv.bossBtn)
+bb = [b for b in lst(iv.bossMenu.buttons) if b.__shown and b.text.__text == "Umbrinoth"][0]; bb.Click(bb)
+check(iv.addBtn.__enabled, "Add ready")
+iv.addBtn.Click(iv.addBtn)
+check(O.g.LASTPOPUP.which == "WLG_ADD_ITEM" and O.g.LASTPOPUP.a == "Test Bracers", "adding asks for confirmation")
+O.g.StaticPopupDialogs["WLG_ADD_ITEM"].OnAccept(None, O.g.LASTPOPUP.dlg.data); advance(3)
+check(A.W["items"][290006] is not None and A.W["items"][290006].boss == "Umbrinoth" and A.W["items"][290006].type == "Plate", "added from the tab, reached the raider")
+check(iv.idBox.__text == "", "box cleared after adding")
+iv.idBox.SetText(iv.idBox, "|cffa335ee|Hitem:17068::::|h[Deathbringer]|h|r")
+check("already in" in iv.preview.__text, "a pasted link works, and says it's already there")
+iv.idBox.SetText(iv.idBox, "")
+O.W.Redraw(); hover_all(O, "officer Items tab")
+A.lua.execute("WLG.ResetLocal()")
+check(A.W["items"][290006] is not None, "the test Reset keeps the added items")
+check(any("added Test Bracers" in r.text for r in lst(O2.W.db.olog)), "other officers' log says who added what")
+errs = [x for x in sum((c.prints() for c in clients.values()), []) if "error" in x]
+check(not errs, "no errors printed (items): " + "; ".join(errs[:3]))
 
 print("\n%d failures" % len(fails))
 sys.exit(1 if fails else 0)

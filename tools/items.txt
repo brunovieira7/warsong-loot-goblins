@@ -215,6 +215,7 @@ The Wild King|278488|Thaloruun, Crown of the Wild King|Leather|Head|x
 The Wild King|279482|Mantle of Malignant Ascension|Leather|Shoulder|x
 The Wild King|280210|Ritualforged Breastplate|Mail|Chest|x
 The Wild King|280208|Bracers of the Unmade King|Cloth|Wrist|x
+The Wild King|280603|Gray Druid Moose Mount|Misc|Mount|
 Nythus the Dreambound|266151|Twisted Bough of the World Tree|Quest|Legendary quest|
 Nythus the Dreambound|278461|Secare'alas, Edge of Shattering Skies|Dagger|One-Hand|x
 Nythus the Dreambound|278405|Despair's End|Frill|Held In Off-hand|
@@ -228,9 +229,9 @@ Nythus the Dreambound|278448|Lucid Slumber Leggings|Cloth|Legs|
 Nythus the Dreambound|278452|Warplate of Burden|Plate|Chest|
 Nythus the Dreambound|278476|Bark of the Scale|Trinket|Trinket|
 Nythus the Dreambound|266152|Bough of the World Tree|Staff|Two-Hand|
-Dreambound Cache|278395|Band of the Bound Wyrm|Ring|Finger|x
-Dreambound Cache|278441|Dreamless Sky Epaulets|Cloth|Shoulder|x
-Dreambound Cache|278444|Boots of Emerald Lightning|Mail|Feet|x
+Nythus the Dreambound|278395|Band of the Bound Wyrm|Ring|Finger|x
+Nythus the Dreambound|278441|Dreamless Sky Epaulets|Cloth|Shoulder|x
+Nythus the Dreambound|278444|Boots of Emerald Lightning|Mail|Feet|x
 Trash|279513|Dream's Divide|Dagger|Main Hand|
 Trash|279518|Nordrassil's Ward|Ring|Finger|
 Trash|279514|Springtide Sash|Leather|Waist|
@@ -370,7 +371,8 @@ Umbrinoth|278990|Left Tusk of Umbrinoth|Trinket|Trinket|
 Umbrinoth|280573|Right Tusk of Umbrinoth|Trinket|Trinket|
 Umbrinoth|278678|Drazhuul, Harvester of Empires|Polearm|Two-Hand|
 Umbrinoth|278985|Felbrand|Sword1H|Main Hand|
-Unknown boss|278915|Pauldrons of Shattered Summits|Plate|Shoulder|
+Umbrinoth|278915|Pauldrons of Shattered Summits|Plate|Shoulder|
+Umbrinoth|278685|Armplates of Dominion|Plate|Wrist|
 Unknown boss|278948|Destructive Bindings|Leather|Wrist|
 Unknown boss|278972|Hood of Fractured Halls|Leather|Head|
 Unknown boss|278974|Dreadbound Sabatons|Plate|Feet|

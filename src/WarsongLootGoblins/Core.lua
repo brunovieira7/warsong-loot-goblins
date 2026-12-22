@@ -2,7 +2,7 @@
 local ADDON = ...
 WLG = WLG or {}
 local W = WLG
-W.VERSION = "0.8.1"
+W.VERSION = "0.9.0"
 W.MAX_SCORE = 50
 
 -- this client exposes item info under C_Item; the old globals may be missing
@@ -33,13 +33,14 @@ local USE = {
     Plate   = set("WARRIOR", "PALADIN"),
     Shield  = set("WARRIOR", "PALADIN", "SHAMAN"),
     Libram  = set("PALADIN"), Idol = set("DRUID"), Totem = set("SHAMAN"),
-    Axe1H   = set("WARRIOR", "PALADIN", "HUNTER", "SHAMAN"),
+    -- Forever: every rogue can use one-handed axes, druids learn polearms (seen in game; DungeonJournal, OneForAll agree)
+    Axe1H   = set("WARRIOR", "PALADIN", "HUNTER", "ROGUE", "SHAMAN"),
     Axe2H   = set("WARRIOR", "PALADIN", "HUNTER", "SHAMAN"),
     Mace1H  = set("WARRIOR", "PALADIN", "ROGUE", "PRIEST", "SHAMAN", "DRUID"),
     Mace2H  = set("WARRIOR", "PALADIN", "SHAMAN", "DRUID"),
     Sword1H = set("WARRIOR", "PALADIN", "HUNTER", "ROGUE", "MAGE", "WARLOCK"),
     Sword2H = set("WARRIOR", "PALADIN", "HUNTER"),
-    Polearm = set("WARRIOR", "PALADIN", "HUNTER"),
+    Polearm = set("WARRIOR", "PALADIN", "HUNTER", "DRUID"),
     Staff   = set("WARRIOR", "HUNTER", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID"),
     Fist    = set("WARRIOR", "HUNTER", "ROGUE", "SHAMAN", "DRUID"),
     Dagger  = set("WARRIOR", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID"),
@@ -237,7 +238,10 @@ function W.InitDB()
     db.chars = db.chars or {}
     db.collapsed = db.collapsed or {}   -- boss name -> true when its loot is folded away
     db.defs = db.defs or {}             -- phase id -> phase made by an officer (see W.RebuildPhaseDefs)
+    db.extras = db.extras or {}         -- item id -> item an officer added by ID (Sync.lua, W.ApplyExtras)
     W.db = db
+    -- before the lists are checked against the phase's items, or a list would lose the added ones
+    if W.ApplyExtras then W.ApplyExtras() end
     W.RebuildPhaseDefs()
     if not db.content or not W.contentById[db.content] then db.content = W.BUILTIN_PHASES[1].id end
     db.contentT = db.contentT or 0

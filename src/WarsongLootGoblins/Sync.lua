@@ -708,8 +708,9 @@ end
 -- TEST ONLY: wipe everything (this client, or every client when an officer asks)
 ---------------------------------------------------------------------------
 function W.ResetLocal()
-    local ranks = WarsongLootGoblinsDB and WarsongLootGoblinsDB.ranks   -- the guild's rank choice isn't loot data: keep it
-    WarsongLootGoblinsDB = { ranks = ranks }
+    -- the guild's rank choice and the items officers added aren't loot data: keep them
+    local old = WarsongLootGoblinsDB or {}
+    WarsongLootGoblinsDB = { ranks = old.ranks, extras = old.extras }
     W.status = { known = false, waiting = false }
     if W.sim then wipe(W.sim.players); if W.sim.seen then wipe(W.sim.seen) end; W.sim.phase, W.sim.auth, W.sim.cleared = nil, nil, nil end
     W.InitDB()
@@ -733,15 +734,209 @@ H.RESET = function(data, from)
     W.Print(from .. " reset Warsong Loot Goblins for everyone (test).")
 end
 
+---------------------------------------------------------------------------
+-- Items the officers add by ID (loot the built-in tables miss). The game client gives name, type and slot.
+--   db.extras: id -> { id, t, by, raid, boss, name, type, slot, deleted }   newest t wins per id
+--   ITEMS (guild or whisper): entries joined by ^, each id~t~by~raid~boss~del~name~type~slot; empty = "send me yours"
+---------------------------------------------------------------------------
+local SLOT_OF = { INVTYPE_HEAD = "Head", INVTYPE_NECK = "Neck", INVTYPE_SHOULDER = "Shoulder", INVTYPE_CLOAK = "Back",
+    INVTYPE_CHEST = "Chest", INVTYPE_ROBE = "Chest", INVTYPE_WRIST = "Wrist", INVTYPE_HAND = "Hands", INVTYPE_WAIST = "Waist",
+    INVTYPE_LEGS = "Legs", INVTYPE_FEET = "Feet", INVTYPE_FINGER = "Finger", INVTYPE_TRINKET = "Trinket",
+    INVTYPE_WEAPON = "One-Hand", INVTYPE_2HWEAPON = "Two-Hand", INVTYPE_WEAPONMAINHAND = "Main Hand",
+    INVTYPE_WEAPONOFFHAND = "Off Hand", INVTYPE_SHIELD = "Off Hand", INVTYPE_HOLDABLE = "Held In Off-hand",
+    INVTYPE_RANGED = "Ranged", INVTYPE_RANGEDRIGHT = "Ranged", INVTYPE_THROWN = "Thrown", INVTYPE_RELIC = "Relic",
+    INVTYPE_BODY = "Shirt", INVTYPE_TABARD = "Tabard", INVTYPE_BAG = "Bag" }
+local TYPE_OF_SLOT = { Finger = "Ring", Neck = "Amulet", Trinket = "Trinket", Back = "Cloak" }
+
+local function cleanText(s) return ((s or ""):gsub("[~,%^@\t|\n]", "")) end
+
+-- what the game client knows about an item: name, type, slot (nil, why when it doesn't, or not yet)
+function W.ItemFromGame(id)
+    id = tonumber(id)
+    if not id or id <= 0 or id > 9999999 then return nil, "That isn't an item ID." end
+    local okI, iid, _, _, equipLoc = false, nil, nil, nil, nil
+    if W.GetItemInfoInstant then okI, iid, _, _, equipLoc = pcall(W.GetItemInfoInstant, id) end
+    if not okI or not iid then return nil, "The game doesn't know an item with ID " .. id .. "." end
+    local ok, name = false, nil
+    if W.GetItemInfo then ok, name = pcall(W.GetItemInfo, id) end
+    if not ok or not name or W.IsSecret and W.IsSecret(name) then
+        if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+        return nil, "Loading the item from the server...", true
+    end
+    local slot = SLOT_OF[equipLoc or ""] or ""
+    local t = W.ItemType({ id = id })
+    if not t or t == "Misc" then t = TYPE_OF_SLOT[slot] or "Misc" end
+    return { id = id, name = cleanText(name), type = cleanText(t), slot = slot }
+end
+
+function W.EncodeExtra(e)
+    return table.concat({ e.id, e.t, e.by or "", e.raid, e.boss, e.deleted and 1 or 0, e.name or "", e.type or "", e.slot or "" }, "~")
+end
+function W.DecodeExtra(s)
+    local id, t, by, raid, boss, del, name, typ, slot =
+        (s or ""):match("^(%d+)~(%d+)~([^~]*)~(%w+)~([^~]+)~([01])~([^~]*)~([^~]*)~([^~]*)$")
+    if not id then return nil end
+    return { id = tonumber(id), t = tonumber(t), by = by, raid = raid, boss = boss, deleted = del == "1" or nil,
+        name = name, type = typ ~= "" and typ or "Misc", slot = slot }
+end
+
+-- a checksum of every added / removed item we know (sent in HI): two clients with different ones swap lists
+function W.ExtrasStamp()
+    local sum = 0
+    for _, e in pairs(W.db and W.db.extras or {}) do
+        sum = (sum + (e.id * 7 + e.t) % 1000003 + (e.deleted and 1 or 0)) % 2147483647
+    end
+    return sum
+end
+
+local function bossIn(raid, name)
+    for bi, b in ipairs(raid and raid.bosses or {}) do if b.name == name then return b, bi end end
+end
+
+-- put the live extras into the loot tables (and take out the ones deleted)
+function W.ApplyExtras()
+    for _, ct in ipairs(WLG_DATA.contents) do
+        for _, b in ipairs(ct.bosses) do
+            for i = #b.items, 1, -1 do
+                local it = b.items[i]
+                if it.extra then
+                    table.remove(b.items, i)
+                    if W.items[it.id] == it then W.items[it.id] = nil end
+                end
+            end
+        end
+    end
+    local list = {}
+    for _, e in pairs(W.db and W.db.extras or {}) do if not e.deleted then list[#list + 1] = e end end
+    table.sort(list, function(a, b) return a.t < b.t end)
+    for _, e in ipairs(list) do
+        local raid = W.raidById[e.raid]
+        local b, bi = bossIn(raid, e.boss)
+        if b and not W.items[e.id] then
+            local it = { id = e.id, name = e.name, type = e.type, slot = e.slot, extra = true, by = e.by, t = e.t,
+                boss = b.name, bossIndex = bi, content = raid.id }
+            b.items[#b.items + 1] = it
+            W.items[e.id] = it
+        end
+    end
+end
+
+-- merge extras (newest t per id). Returns how many changed.
+function W.LearnExtras(list)
+    W.db.extras = W.db.extras or {}
+    local n, added = 0, false
+    for _, e in ipairs(list) do
+        local ex = W.db.extras[e.id]
+        if not ex or e.t > ex.t then
+            W.db.extras[e.id] = e
+            n = n + 1
+            if not e.deleted then added = true end
+        end
+    end
+    if n > 0 then
+        W.ApplyExtras()
+        if W.contentId then W.UseContent(W.contentId) end
+        if W.RequestRedraw then W.RequestRedraw() end
+    end
+    return n, added
+end
+
+-- one raid's bosses, for the officers' picker
+function W.RaidBosses(rid)
+    local out = {}
+    for _, b in ipairs(W.raidById[rid] and W.raidById[rid].bosses or {}) do out[#out + 1] = b.name end
+    return out
+end
+
+-- officer: add an item the tables miss. Returns false, why when it can't.
+function W.AddExtra(id, rid, bossName)
+    if W.MyRole() ~= "officer" then return false, "Only officers add items." end
+    local info, why = W.ItemFromGame(id)
+    if not info then return false, why end
+    local raid = W.raidById[rid]
+    if not raid or not bossIn(raid, bossName) then return false, "Pick the raid and the boss that drops it." end
+    local it = W.items[info.id]
+    if it and not it.extra then
+        return false, info.name .. " is already in the loot tables (" .. (W.raidById[it.content] and W.raidById[it.content].name or it.content) .. ", " .. it.boss .. ")."
+    end
+    local old = W.db.extras and W.db.extras[info.id]
+    local e = { id = info.id, t = math.max(now(), (old and old.t or 0) + 1), by = W.myName, raid = rid, boss = bossName,
+        name = info.name, type = info.type, slot = info.slot }
+    W.LearnExtras({ e })
+    W.Send("ITEMS", W.EncodeExtra(e), "GUILD")
+    W.OLog(string.format("%s added %s to %s, %s.", W.myName, e.name, raid.name, bossName))
+    return true, e
+end
+
+function W.RemoveExtra(id)
+    local e = W.db.extras and W.db.extras[id]
+    if W.MyRole() ~= "officer" or not e or e.deleted then return false end
+    local gone = {}
+    for k, v in pairs(e) do gone[k] = v end
+    gone.t, gone.by, gone.deleted = math.max(now(), e.t + 1), W.myName, true
+    W.LearnExtras({ gone })
+    W.Send("ITEMS", W.EncodeExtra(gone), "GUILD")
+    W.OLog(string.format("%s removed %s (added by %s).", W.myName, e.name, e.by))
+    return true
+end
+
+-- officers' added items, newest first (removed ones left out)
+function W.ExtraList()
+    local list = {}
+    for _, e in pairs(W.db.extras or {}) do if not e.deleted then list[#list + 1] = e end end
+    table.sort(list, function(a, b) if a.t ~= b.t then return a.t > b.t end return a.id < b.id end)
+    return list
+end
+
+function W.SendExtras(to)
+    local parts = {}
+    for _, e in pairs(W.db.extras or {}) do parts[#parts + 1] = W.EncodeExtra(e) end
+    if #parts == 0 then return false end
+    table.sort(parts)
+    W.Send("ITEMS", table.concat(parts, "^"), "WHISPER", to)
+    return true
+end
+
+H.ITEMS = function(data, from, channel)
+    if data == "" then
+        if W.MyRole() == "officer" then W.SendExtras(from) end
+        return
+    end
+    if not W.IsOfficer(from) then return end
+    local list = {}
+    for part in data:gmatch("[^%^]+") do
+        local e = W.DecodeExtra(part)
+        if e then list[#list + 1] = e end
+    end
+    local n, added = W.LearnExtras(list)
+    if n == 0 then return end
+    if W.MyRole() == "officer" and #list == 1 then
+        local e = list[1]
+        local raid = W.raidById[e.raid]
+        W.OLog(string.format("%s %s %s (%s, %s).", from, e.deleted and "removed" or "added", e.name, raid and raid.name or e.raid, e.boss))
+    end
+    -- a catch-up list (whispered after HI): a snapshot that came before it lost these items from the lists, so get it
+    -- again. Not for a live add: everyone online hears it, and asking at once would flood the officer.
+    if added and channel == "WHISPER" and W.Phase and W.Phase() and W.AskPhase then W.AskPhase(from) end
+end
+
 -- everyone -> guild at login: hello (version ~ time of our rank choice). Officers sync with each other and send
 -- a newer rank choice; a client that hears of a newer one asks for it.
-function W.HelloPayload() return W.VERSION .. "~" .. (W.db.ranks and W.db.ranks.t or 0) end
+-- HI: version~ranksT~items (time of our rank choice, checksum of the items officers added)
+function W.HelloPayload() return W.VERSION .. "~" .. (W.db.ranks and W.db.ranks.t or 0) .. "~" .. W.ExtrasStamp() end
 H.HI = function(data, from)
-    local theirRanks = tonumber(data:match("~(%d+)$") or "0")
+    local rt, it = data:match("~(%d+)~(%d+)$")
+    local theirRanks, theirItems = tonumber(rt or "0"), tonumber(it or "0")
     local mine = W.db.ranks and W.db.ranks.t or 0
+    local itemsDiffer = theirItems ~= W.ExtrasStamp()
     if W.MyRole() == "officer" then
         if W.IsOfficer(from) then W.SendDigest(from) end
         if mine > theirRanks then W.Send("RANKS", encodeRanks(W.db.ranks), "WHISPER", from) end
+        -- added items: send ours to anyone whose list differs; officers also ask for theirs (each may lack some)
+        if itemsDiffer then
+            W.SendExtras(from)
+            if W.IsOfficer(from) then W.Send("ITEMS", "", "WHISPER", from) end
+        end
     end
     if theirRanks > mine and W.IsOfficer(from) then W.Send("RANKS", "", "WHISPER", from) end
 end

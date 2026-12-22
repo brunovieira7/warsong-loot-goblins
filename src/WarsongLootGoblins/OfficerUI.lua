@@ -1,4 +1,4 @@
--- Warsong Loot Goblins: officer tabs (Raiders, Officer log, Attendance, Options)
+-- Warsong Loot Goblins: officer tabs (Raiders, Officer log, Attendance, Items, Options)
 local W = WLG
 local U = W.ui
 local f, content = U.frame, U.content
@@ -843,6 +843,267 @@ local function drawOptions()
 end
 
 ---------------------------------------------------------------------------
+-- Items (officers): add loot the built-in tables miss, by item ID; the whole guild gets it
+---------------------------------------------------------------------------
+local iv = CreateFrame("Frame", nil, content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+iv:SetPoint("TOPLEFT", 14, -30)
+iv:SetSize(FULL_W, U.FRAME_H - 36 - 30 - 44)
+U.backdrop(iv, 0.6)
+iv:Hide()
+f.itemsView = iv
+iv.header = iv:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+iv.header:SetPoint("TOPLEFT", 10, -9)
+iv.header:SetText("Add an item  |cff808080loot the addon's tables miss; the whole guild gets it in that boss's list|r")
+iv.idLabel = iv:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+iv.idLabel:SetPoint("TOPLEFT", 16, -42)
+iv.idLabel:SetText("Item ID:")
+local idBox = CreateFrame("EditBox", nil, iv, "InputBoxTemplate")
+idBox:SetSize(90, 20)
+idBox:SetPoint("LEFT", iv.idLabel, "RIGHT", 12, 0)
+idBox:SetAutoFocus(false)
+idBox:SetMaxLetters(120)
+iv.idBox = idBox
+local raidBtn = CreateFrame("Button", nil, iv, "UIPanelButtonTemplate")
+raidBtn:SetSize(170, 22)
+raidBtn:SetPoint("LEFT", idBox, "RIGHT", 14, 0)
+iv.raidBtn = raidBtn
+local bossBtn = CreateFrame("Button", nil, iv, "UIPanelButtonTemplate")
+bossBtn:SetSize(190, 22)
+bossBtn:SetPoint("LEFT", raidBtn, "RIGHT", 6, 0)
+iv.bossBtn = bossBtn
+local addBtn = CreateFrame("Button", nil, iv, "UIPanelButtonTemplate")
+addBtn:SetSize(100, 22)
+addBtn:SetPoint("LEFT", bossBtn, "RIGHT", 10, 0)
+addBtn:SetText("Add item")
+if addBtn.SetMotionScriptsWhileDisabled then addBtn:SetMotionScriptsWhileDisabled(true) end
+iv.addBtn = addBtn
+iv.preview = iv:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+iv.preview:SetPoint("TOPLEFT", iv.idLabel, "BOTTOMLEFT", 0, -14)
+iv.preview:SetWidth(FULL_W - 40)
+iv.preview:SetJustifyH("LEFT")
+iv.hint = iv:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+iv.hint:SetPoint("TOPLEFT", iv.preview, "BOTTOMLEFT", 0, -6)
+iv.hint:SetWidth(FULL_W - 40)
+iv.hint:SetJustifyH("LEFT")
+iv.hint:SetText("|cff9d9d9dType the ID (the number in a wowhead.com/forever/item=... link) or shift-click the item into the box. " ..
+    "The game fills in its name, type and slot; raiders who can't use it don't see it.|r")
+iv.listHead = iv:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+iv.listHead:SetPoint("TOPLEFT", 16, -122)
+local isf = CreateFrame("ScrollFrame", nil, iv, "UIPanelScrollFrameTemplate")
+isf:SetPoint("TOPLEFT", 6, -142)
+isf:SetPoint("BOTTOMRIGHT", -28, 6)
+local ichild = CreateFrame("Frame", nil, isf)
+ichild:SetSize(FULL_W - 40, 10)
+isf:SetScrollChild(ichild)
+iv.rows = {}
+iv.pick = { raid = false, boss = false }
+
+-- a plain drop-down menu under a button: items = { { text, value }, ... }
+local function pickMenu(owner, width)
+    local m = CreateFrame("Frame", nil, iv, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    m:SetFrameStrata("DIALOG")
+    m:SetPoint("TOPLEFT", owner, "BOTTOMLEFT", 0, -2)
+    m:SetWidth(width)
+    U.backdrop(m, 0.98)
+    m:EnableMouse(true)
+    m:Hide()
+    m.buttons = {}
+    function m:Open(items, onPick)
+        for i, it in ipairs(items) do
+            local b = self.buttons[i]
+            if not b then
+                b = CreateFrame("Button", nil, self)
+                b:SetSize(width - 10, 18)
+                b:SetPoint("TOPLEFT", 5, -5 - (i - 1) * 18)
+                b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+                b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+                b.text:SetPoint("LEFT", 6, 0)
+                self.buttons[i] = b
+            end
+            b.text:SetText(it[1])
+            b:SetScript("OnClick", function() self:Hide(); onPick(it[2]) end)
+            b:Show()
+        end
+        for i = #items + 1, #self.buttons do self.buttons[i]:Hide() end
+        self:SetHeight(#items * 18 + 10)
+        self:Show()
+    end
+    return m
+end
+local raidMenu, bossMenu = pickMenu(raidBtn, 200), pickMenu(bossBtn, 220)
+iv.raidMenu, iv.bossMenu = raidMenu, bossMenu
+
+-- the ID in the box (a pasted item link works too)
+local function boxId()
+    local s = idBox:GetText() or ""
+    return tonumber(s:match("item:(%d+)") or s:match("^%s*(%d+)%s*$"))
+end
+
+local function drawForm()
+    local pick = iv.pick
+    if pick.raid and not W.raidById[pick.raid] then pick.raid, pick.boss = false, false end
+    raidBtn:SetText(pick.raid and W.raidById[pick.raid].name or "Raid...")
+    bossBtn:SetText(pick.boss or "Boss...")
+    if pick.raid then bossBtn:Enable() else bossBtn:Disable() end
+    local id = boxId()
+    local info, why, loading
+    if id then info, why, loading = W.ItemFromGame(id) end
+    local existing = info and W.items[info.id]
+    if not id then
+        iv.preview:SetText((idBox:GetText() or "") == "" and "|cff9d9d9dNo item yet.|r" or "|cffff8000That isn't an item ID.|r")
+    elseif not info then
+        iv.preview:SetText((loading and "|cffffff00" or "|cffff8000") .. why .. "|r")
+    elseif existing then
+        local raid = W.raidById[existing.content]
+        iv.preview:SetText(string.format("|cffa335ee%s|r  |cffff8000is already in %s, %s%s.|r", info.name, raid and raid.name or "?",
+            existing.boss, existing.extra and (" (added by " .. tostring(existing.by) .. ")") or ""))
+    else
+        local label = W.TypeLabel({ id = info.id, type = info.type, slot = info.slot })
+        iv.preview:SetText(string.format("|cffa335ee%s|r  |cffcccccc%s|r", info.name, label ~= "" and label or info.type))
+    end
+    iv.canAdd = info and not existing and pick.raid and pick.boss and true or false
+    if iv.canAdd then addBtn:Enable() else addBtn:Disable() end
+end
+iv.drawForm = drawForm
+
+idBox:SetScript("OnTextChanged", function() drawForm() end)
+idBox:SetScript("OnEnterPressed", function(self) self:ClearFocus(); if iv.canAdd then addBtn:Click() end end)
+idBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+-- shift-click an item (bags, chat, loot) while the box has the cursor
+local function takeLink(link)
+    if idBox:HasFocus() and type(link) == "string" then
+        local id = link:match("item:(%d+)")
+        if id then idBox:SetText(id) return true end
+    end
+end
+if hooksecurefunc then
+    if ChatEdit_InsertLink then hooksecurefunc("ChatEdit_InsertLink", takeLink) end
+    if ChatFrameUtil and ChatFrameUtil.InsertLink then hooksecurefunc(ChatFrameUtil, "InsertLink", takeLink) end
+end
+iv.takeLink = takeLink
+
+raidBtn:SetScript("OnClick", function()
+    bossMenu:Hide()
+    if raidMenu:IsShown() then raidMenu:Hide() return end
+    local items = {}
+    for _, ct in ipairs(WLG_DATA.contents) do items[#items + 1] = { ct.name, ct.id } end
+    raidMenu:Open(items, function(rid)
+        if rid ~= iv.pick.raid then iv.pick.raid, iv.pick.boss = rid, false end
+        drawForm()
+    end)
+end)
+bossBtn:SetScript("OnClick", function()
+    raidMenu:Hide()
+    if bossMenu:IsShown() or not iv.pick.raid then bossMenu:Hide() return end
+    local items = {}
+    for _, name in ipairs(W.RaidBosses(iv.pick.raid)) do items[#items + 1] = { name, name } end
+    bossMenu:Open(items, function(name) iv.pick.boss = name; drawForm() end)
+end)
+addBtn:SetScript("OnClick", function()
+    local id = boxId()
+    local info = id and W.ItemFromGame(id)
+    if not iv.canAdd or not info then return end
+    if StaticPopup_Show then
+        local dlg = StaticPopup_Show("WLG_ADD_ITEM", info.name, W.raidById[iv.pick.raid].name .. ", " .. iv.pick.boss)
+        if dlg then dlg.data = { id, iv.pick.raid, iv.pick.boss } end
+    else
+        W.AddExtra(id, iv.pick.raid, iv.pick.boss)
+    end
+end)
+addBtn:SetScript("OnEnter", function(self)
+    U.textTooltip(self, "Add item", iv.canAdd and "Adds it to that boss's loot for every guild member with the addon. Raiders can put it on their lists right away."
+        or "Type an item ID the game knows, then pick the raid and the boss that drops it.")
+end)
+addBtn:SetScript("OnLeave", U.hideTooltip)
+
+if StaticPopupDialogs then
+    StaticPopupDialogs["WLG_ADD_ITEM"] = {
+        text = "Add %s to %s?\n\nEvery guild member with the addon gets it in that boss's loot.",
+        button1 = "Add", button2 = "Cancel",
+        OnAccept = function(self, data)
+            local ok, why = W.AddExtra(data[1], data[2], data[3])
+            if ok then idBox:SetText("") elseif why then W.Print(why) end
+        end,
+        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+    }
+    StaticPopupDialogs["WLG_REMOVE_ITEM"] = {
+        text = "Remove %s from the loot tables?\n\nIt leaves every raider's lists for the whole guild. Awards already given stay in the loot log.",
+        button1 = "Remove", button2 = "Cancel",
+        OnAccept = function(self, data) W.RemoveExtra(data) end,
+        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+    }
+end
+
+local function itemRow(i)
+    local r = iv.rows[i]
+    if r then return r end
+    r = CreateFrame("Frame", nil, ichild)
+    r:SetSize(FULL_W - 44, ROW_H + 2)
+    r:SetPoint("TOPLEFT", 4, -(i - 1) * (ROW_H + 2))
+    r.hit = CreateFrame("Button", nil, r)
+    r.hit:SetPoint("TOPLEFT", 0, 0)
+    r.hit:SetSize(330, ROW_H + 2)
+    r.icon = r.hit:CreateTexture(nil, "ARTWORK")
+    r.icon:SetSize(16, 16)
+    r.icon:SetPoint("LEFT", 4, 0)
+    r.name = r.hit:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    r.name:SetPoint("LEFT", r.icon, "RIGHT", 6, 0)
+    r.name:SetWidth(300)
+    r.name:SetJustifyH("LEFT")
+    r.hit:SetScript("OnEnter", function(self) if r.item then U.showItemTooltip(self, r.item) end end)
+    r.hit:SetScript("OnLeave", U.hideTooltip)
+    r.where = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.where:SetPoint("LEFT", 340, 0)
+    r.where:SetWidth(250)
+    r.where:SetJustifyH("LEFT")
+    r.when = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    r.when:SetPoint("RIGHT", -30, 0)
+    r.del = xButton(r)
+    r.del:SetPoint("RIGHT", 0, 0)
+    r.del:SetScript("OnClick", function()
+        if not r.e then return end
+        if StaticPopup_Show then
+            local dlg = StaticPopup_Show("WLG_REMOVE_ITEM", r.e.name)
+            if dlg then dlg.data = r.e.id end
+        else W.RemoveExtra(r.e.id) end
+    end)
+    r.del:SetScript("OnEnter", function(self) U.textTooltip(self, "Remove", "Takes this item out of the loot tables for the whole guild.") end)
+    r.del:SetScript("OnLeave", U.hideTooltip)
+    iv.rows[i] = r
+    return r
+end
+
+local function drawItems()
+    drawForm()
+    local list = W.ExtraList()
+    iv.listHead:SetText(#list > 0 and ("Added by officers (" .. #list .. ")") or "Added by officers")
+    for i, e in ipairs(list) do
+        local r = itemRow(i)
+        local it = W.items[e.id]
+        r.e, r.item = e, it or false
+        local name, _, hex, icon = U.itemInfo({ id = e.id, name = e.name })
+        r.icon:SetTexture(icon)
+        r.name:SetText("|c" .. hex .. name .. "|r")
+        local raid = W.raidById[e.raid]
+        r.where:SetText((raid and raid.name or e.raid) .. ", " .. e.boss .. (it and "" or "  |cffff8000(no such boss here)|r"))
+        r.when:SetText((e.by:match("^(%S+)") or e.by) .. "  " .. fmtTime(e.t))
+        r:Show()
+    end
+    for i = #list + 1, #iv.rows do iv.rows[i]:Hide() end
+    if #list == 0 then
+        local r = itemRow(1)
+        r.e, r.item = false, false
+        r.icon:SetTexture(nil)
+        r.name:SetText("|cff9d9d9dNone yet.|r")
+        r.where:SetText(""); r.when:SetText(""); r.del:Hide()
+        r:Show()
+    else
+        for i = 1, #list do iv.rows[i].del:Show() end
+    end
+    ichild:SetHeight(math.max(10, math.max(1, #list) * (ROW_H + 2)))
+end
+
+---------------------------------------------------------------------------
 function W.OfficerTabCounts()
     local db = W.ODB()
     local n, waiting = 0, 0
@@ -864,6 +1125,8 @@ function W.DrawOfficer(view)
     if view ~= "att" then ed:Hide(); edMenu:Hide() end
     opts:SetShown(view == "opts")
     if view ~= "opts" then bonusMenu:Hide(); for _, m in ipairs(opts.rankMenus) do m:Hide() end end
+    iv:SetShown(view == "items")
+    if view ~= "items" then raidMenu:Hide(); bossMenu:Hide(); idBox:ClearFocus() end
     if view == "subs" then drawSubs() elseif view == "log" then drawLog()
-    elseif view == "att" then drawAttendance() elseif view == "opts" then drawOptions() end
+    elseif view == "att" then drawAttendance() elseif view == "opts" then drawOptions() elseif view == "items" then drawItems() end
 end

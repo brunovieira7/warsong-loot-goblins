@@ -147,3 +147,24 @@ thats the description of what we need to do. keep it. tell me if you have any qu
   King, 11 unknown item types filled in. Barrow Deeps +68: Del'lynar Songwood, Ravus and Darlissa, Sonya Darkhallow,
   Umbrinoth, "Unknown boss" (4 items no site places yet) and trash. Ids from Wowhead Forever search (exact name match),
   some cross-checked on LootGuard. Onyxia: no second full table found (wowtbc.gg has no Onyxia page); unchanged.
+
+## Decisions round 7 (2026-12-22): items officers add, class rules
+- Reported in game: a rogue doesn't see Deathbringer (one-hand axe, Onyxia). The item was in the tables; our class
+  rules were Classic's. Forever lets every rogue use one-handed axes and druids learn polearms (the DungeonJournal and
+  OneForAll addons on the client agree; OneForAll notes both as confirmed in game). Fixed in W.USE.
+- Owner: "can someone add an item by id? ... as officers?" Yes: the addon can't open web pages, but the game client
+  knows any item's name, type and slot from its ID. Officers add an item to one raid's boss in a new Items tab; the
+  whole guild gets it (newest change per item wins, removals kept as tombstones so an old copy can't bring it back).
+  Raiders don't add items. Items already in the tables can't be added twice; built-in items can't be removed.
+- Loot tables cross-checked against the DungeonJournal addon's raid loot (Hyjal, Onyxia, Barrow Deeps) and Naowh's
+  Dungeon Journal ids. Onyxia matched. Recipes, quest items and tier pieces (bought with the tokens we list) left out.
+
+- 2026-12-22 v0.9.0 (PROTO 7): Items tab (officers): item ID or shift-clicked link, raid and boss drop-downs, preview from
+  the game client, confirmation; list of added items with Remove. ITEMS message (guild for each change; whisper for a
+  full list; empty = "send me yours"); HI carries a checksum of the added items: officers send theirs to anyone whose
+  checksum differs and ask other officers for theirs. A client that learns new items while a phase runs asks for the
+  snapshot again (lists decoded before lost them). Added items are applied before lists are checked at login; the test
+  Reset keeps them. Class rules: rogues + one-hand axes, druids + polearms. Data: Armplates of Dominion and Pauldrons
+  of Shattered Summits under Umbrinoth, Gray Druid Moose Mount under The Wild King, the three Dreambound Cache items
+  under Nythus (DungeonJournal and Naowh agree). Only a catch-up list (whisper) re-asks for the snapshot, never a live
+  add (everyone would ask at once). 339 checks.

@@ -7,7 +7,7 @@ next to the loot window with the right winner, ties go to /roll, awards are logg
 Full requirements, every decision the owner made, and the build log: `docs/SPEC.md` (read it before changing behaviour).
 Local, uncommitted setup (game paths, account, push details): `CLAUDE.local.md`, if present.
 
-## Status (v0.8.1, 21 Dec 2026)
+## Status (v0.9.0, 22 Dec 2026)
 
 - Built: lists + submissions + LOCKED state, officer sync, PHASE + rankings, late joiners, phase picker
   (built-in Phase 1: Hyjal Summit and Ragefire Chasm (test), plus phases officers make), START RAID attendance, master loot panel with ties/rolls,
@@ -20,7 +20,8 @@ Local, uncommitted setup (game paths, account, push details): `CLAUDE.local.md`,
 - v0.5.0 confirmed working in game by the owner. v0.6.0-0.8.0 (not yet seen in game): rank choice in Options,
   "Starts with" on every submission, CSV export (Phase, Attendance), phases made by officers (name + raids: Hyjal,
   Onyxia, Barrow Deeps, RFC), loot/award announcements by the master looter, missed attendance given after the fact,
-  traffic kept under the server's addon message limit with compression (v0.8.0, `/wlg traffic`).
+  traffic kept under the server's addon message limit with compression (v0.8.0, `/wlg traffic`), officers add items
+  by ID in the Items tab, rogues see one-hand axes and druids polearms (v0.9.0).
 
 ## Layout
 
@@ -40,7 +41,7 @@ deploy.ps1                copy src into the game's AddOns folder and verify hash
 
 ```powershell
 pip install -r tools/requirements.txt
-python tools/harness.py src/WarsongLootGoblins      # must end with "0 failures" (302 checks)
+python tools/harness.py src/WarsongLootGoblins      # must end with "0 failures" (339 checks)
 python tools/gen_data.py tools/items.txt src/WarsongLootGoblins/Data.lua   # after editing items.txt
 .\deploy.ps1                                         # copy into Interface\AddOns (path: -AddOns, deploy.local.txt or default)
 ```
@@ -91,13 +92,13 @@ act on; confirmation popups for anything that changes shared data; English UI.
 
 | File | Role |
 |---|---|
-| Data.lua | `WLG_DATA.contents` = the RAIDS (generated: Hyjal 237 items, Onyxia 20, Barrow Deeps 118 incl. the bosses behind the Watchers door, RFC). `WLG_DATA.bosses/raid` = the current phase's raids' bosses / the phase name. |
+| Data.lua | `WLG_DATA.contents` = the RAIDS (generated: Hyjal 238 items, Onyxia 20, Barrow Deeps 119 incl. the bosses behind the Watchers door, RFC). Officers add more in game (`db.extras`, Sync.lua `W.ApplyExtras` puts them into the bosses' item lists). `WLG_DATA.bosses/raid` = the current phase's raids' bosses / the phase name. |
 | Core.lua | version, specs, class usability (`W.CanUse`), item index (`W.raidById`), phases = named bundles of raids (`W.contentById`: `W.BUILTIN_PHASES` + `db.defs`), rank roles (`W.RankRole`), saved DB, per-phase lists (`W.UseContent`, `W.me` proxy), events, slash. |
 | Comm.lua | prefix `WLGoblins`, `W.PROTO`, chunking, send queue (fast + bulk lanes, paced under the server limit), compression (LibDeflate), lockdown retry, reassembly, `W.Dispatch`. |
-| Sync.lua | roster, officer check, submissions (SUB/Q/ST/CLR), officer sync (HI/DIG/REC/TOMB), version check (OLD), phase picker (CONTENT), test reset (RESET). |
+| Sync.lua | roster, officer check, submissions (SUB/Q/ST/CLR), officer sync (HI/DIG/REC/TOMB), version check (OLD), phase picker (CONTENT), items officers add (ITEMS), test reset (RESET). |
 | Phase.lua | phase snapshot, rankings/scores, late joiners, raids, awards, undo. |
 | UI.lua | main window, My lists, tabs, phase picker, Reset button, `W.ui` helpers. |
-| OfficerUI.lua | Raiders/Submissions tab (requests, waiting, "Starts with" on every submission, in phase), Officer log, Attendance (+ CSV), Options (bonus per raid, raid leader / raider ranks). |
+| OfficerUI.lua | Raiders/Submissions tab (requests, waiting, "Starts with" on every submission, in phase), Officer log, Attendance (+ CSV), Items (add loot by item ID), Options (bonus per raid, raid leader / raider ranks). |
 | PhaseUI.lua | Phase tab (rankings, MS/OS, search, START RAID, officer manual give). |
 | Loot.lua | master loot panel, allocation, rolls, roll popup, award recording from CHAT_MSG_LOOT, announcements (raid warning / raid / party chat; `db.announce`). |
 | LootUI.lua | Loot log tab, Undo. |
@@ -109,7 +110,7 @@ phase's bonus per raid in hundredths (default 10 = 0.1; officers change it in Op
 START RAID counts only raid team members (raider or raid leader ranks) in the group. Main spec always beats off spec.
 Awarded players leave that item's ranking; others keep their scores.
 
-### Wire protocol (PROTO 6)
+### Wire protocol (PROTO 7)
 
 Frame: `PROTO \t VERSION \t CMD \t MSGID \t PART \t PARTS \t DATA`. Every handler checks the sender's real guild rank
 via `W.RankRole`: the ranks officers chose in Options (`db.ranks`, RANKS; the guild master's rank is always an officer),
@@ -121,7 +122,8 @@ defaults until then: officer = rank index 0-1, raider = rank named "Raid". Never
 | Q | whisper -> officers | raider | (empty) status request |
 | ST | whisper -> raider | officer | `phase~subT~clearT~pid~rev~auth~asked~cid~contentT@<phase def>` |
 | CLR | guild | officer | `name~t` |
-| HI / OLD | guild / whisper | anyone / officer | `version~ranksT` / version |
+| HI / OLD | guild / whisper | anyone / officer | `version~ranksT~items checksum` / version |
+| ITEMS | guild or whisper | officer | items added by ID, joined by `^`: `id~t~by~raid~boss~deleted~name~type~slot` (newest t per id wins); empty = "send me yours"; sent when HI checksums differ |
 | DIG / REC / TOMB | whisper | officer <-> officer | `cid~cT@subs;clears;starts@defs` (each `name:t,...`; defs joined by `^`), `cid@record`, `cid@name:t,...` |
 | STP | guild or whisper | officer | `cid@name~points~t` starting points ("Starts with"; newest t wins; used at START PHASE / Add to phase) |
 | RANKS | guild or whisper | officer | `t~by~officer ranks~raider ranks` (comma lists; newest t wins); empty = "send me yours" |

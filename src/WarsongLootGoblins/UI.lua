@@ -60,6 +60,7 @@ local function showItemTooltip(owner, item)
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine("Drops from: " .. item.boss, 0.8, 0.8, 0.8)
     if item.x then GameTooltip:AddLine("Not on Wowhead's Hyjal loot guide (seen in other trackers).", 1, 0.6, 0.2, true) end
+    if item.extra then GameTooltip:AddLine("Added by " .. tostring(item.by) .. " (officer).", 0.6, 0.8, 1, true) end
     GameTooltip:Show()
 end
 
@@ -530,12 +531,12 @@ f.lock = lock
 
 ---------------------------------------------------------------------------
 -- Tabs (title row, right side): My lists / Phase / Loot log (once the phase runs) / Raiders / Officer log /
--- Attendance / Options (officers)
+-- Attendance / Items / Options (officers)
 ---------------------------------------------------------------------------
 W.view = "mine"
 local TABS = { { "mine", "My lists", 64 }, { "phase", "Phase", 52 }, { "loot", "Loot log", 64 }, { "subs", "Raiders", 86 },
-    { "log", "Officer log", 80 }, { "att", "Attendance", 80 }, { "opts", "Options", 62 } }
-local OFFICER_VIEWS = { subs = true, log = true, att = true, opts = true }
+    { "log", "Officer log", 80 }, { "att", "Attendance", 80 }, { "items", "Items", 50 }, { "opts", "Options", 62 } }
+local OFFICER_VIEWS = { subs = true, log = true, att = true, items = true, opts = true }
 f.tabs, f.tabOrder = {}, {}
 for _, t in ipairs(TABS) do
     local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
@@ -970,7 +971,7 @@ local function redraw()
     f.sub:SetText((officer and "|cffff8000Officer|r" or "|cff00ccffRaider|r") .. (W.devOfficer and " |cffff4040(test view)|r" or ""))
     f.who:SetText("|c" .. classHex(W.class) .. W.CharKey() .. "|r  -  " .. (W.me.spec or ""))
     specBtn:SetText(W.me.spec or "")
-    layoutTabs({ mine = officer or phase, phase = phase, loot = phase, subs = officer, log = officer, att = officer, opts = officer })
+    layoutTabs({ mine = officer or phase, phase = phase, loot = phase, subs = officer, log = officer, att = officer, items = officer, opts = officer })
     W.DrawContentPicker(officer)
     if officer and W.OfficerTabCounts then W.OfficerTabCounts() end
     local mine = W.view == "mine"

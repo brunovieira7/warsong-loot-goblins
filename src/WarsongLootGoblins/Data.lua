@@ -5,6 +5,8 @@
 -- Forever item tooltips, Dec 2026.
 -- 21 Dec 2026: Hyjal (+25) and Barrow Deeps (+68: Del'lynar Songwood, Ravus and Darlissa, Sonya Darkhallow,
 -- Umbrinoth, unknown boss, trash) from the wowtbc.gg Forever loot tables; ids from Wowhead Forever search.
+-- 22 Dec 2026: checked against the DungeonJournal addon's raid loot: + Armplates of Dominion and Pauldrons of
+-- Shattered Summits (Umbrinoth), Gray Druid Moose Mount (The Wild King); Dreambound Cache items under Nythus.
 WLG_DATA = WLG_DATA or {}
 WLG_DATA.contents = {
   { id = "hyjal", name = "Hyjal Summit", raid = "Hyjal Summit", bosses = {
@@ -245,6 +247,7 @@ WLG_DATA.contents = {
       { id = 279482, name = "Mantle of Malignant Ascension", type = "Leather", slot = "Shoulder", x = true },
       { id = 280210, name = "Ritualforged Breastplate", type = "Mail", slot = "Chest", x = true },
       { id = 280208, name = "Bracers of the Unmade King", type = "Cloth", slot = "Wrist", x = true },
+      { id = 280603, name = "Gray Druid Moose Mount", type = "Misc", slot = "Mount" },
     } },
     { name = "Nythus the Dreambound", items = {
       { id = 266151, name = "Twisted Bough of the World Tree", type = "Quest", slot = "Legendary quest" },
@@ -260,8 +263,6 @@ WLG_DATA.contents = {
       { id = 278452, name = "Warplate of Burden", type = "Plate", slot = "Chest" },
       { id = 278476, name = "Bark of the Scale", type = "Trinket", slot = "Trinket" },
       { id = 266152, name = "Bough of the World Tree", type = "Staff", slot = "Two-Hand" },
-    } },
-    { name = "Dreambound Cache", items = {
       { id = 278395, name = "Band of the Bound Wyrm", type = "Ring", slot = "Finger", x = true },
       { id = 278441, name = "Dreamless Sky Epaulets", type = "Cloth", slot = "Shoulder", x = true },
       { id = 278444, name = "Boots of Emerald Lightning", type = "Mail", slot = "Feet", x = true },
@@ -428,9 +429,10 @@ WLG_DATA.contents = {
       { id = 280573, name = "Right Tusk of Umbrinoth", type = "Trinket", slot = "Trinket" },
       { id = 278678, name = "Drazhuul, Harvester of Empires", type = "Polearm", slot = "Two-Hand" },
       { id = 278985, name = "Felbrand", type = "Sword1H", slot = "Main Hand" },
+      { id = 278915, name = "Pauldrons of Shattered Summits", type = "Plate", slot = "Shoulder" },
+      { id = 278685, name = "Armplates of Dominion", type = "Plate", slot = "Wrist" },
     } },
     { name = "Unknown boss", items = {
-      { id = 278915, name = "Pauldrons of Shattered Summits", type = "Plate", slot = "Shoulder" },
       { id = 278948, name = "Destructive Bindings", type = "Leather", slot = "Wrist" },
       { id = 278972, name = "Hood of Fractured Halls", type = "Leather", slot = "Head" },
       { id = 278974, name = "Dreadbound Sabatons", type = "Plate", slot = "Feet" },
