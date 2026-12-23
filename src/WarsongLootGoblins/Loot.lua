@@ -388,8 +388,16 @@ local function lootRow(i)
     r.act:SetPoint("TOPRIGHT", r.give, "TOPLEFT", -4, 0)
     r.act:SetScript("OnClick", function()
         if r.action == "award" then W.GiveTo(r.slot, r.item, r.target)
-        elseif r.action == "roll" then W.StartRoll(r.item, r.tie) end
+        elseif r.action == "roll" then W.StartRoll(r.item, r.tie)
+        elseif r.action == "free" then W.CallFreeRoll(r.item, r.slot) end
     end)
+    r.act:SetScript("OnEnter", function(self)
+        if r.action ~= "free" then return end
+        U.textTooltip(self, "Call free roll", "Nobody here has this item on a list. Says it in raid warning (raid or party " ..
+            "chat if you don't lead or assist) and asks everyone who wants it to /roll. Read the rolls in chat, then use " ..
+            "Give to... Click again to repeat the call.")
+    end)
+    r.act:SetScript("OnLeave", U.hideTooltip)
     panel.rows[i] = r
     return r
 end
@@ -448,7 +456,9 @@ function W.RedrawLoot()
             end
         else
             r.line:SetText("|cff6f6f6fnobody here listed it|r")
-            r.act:Hide()
+            r.action = "free"
+            r.act:SetText("Call free roll")
+            r.act:Show()
         end
         if r.action then r.act:Enable() else r.act:Disable() end
         r:ClearAllPoints()
@@ -561,6 +571,11 @@ function W.AnnounceLoot(force)
         local n = copies[item] > 1 and (" x" .. copies[item]) or ""
         say(linkOf(item, firstSlot[item]) .. n .. " -> " .. table.concat(parts, "; "))
     end
+end
+
+-- an item nobody here listed: ask the raid to /roll for it (the button on its row; works with announcements off too)
+function W.CallFreeRoll(item, slot)
+    say(linkOf(item, slot) .. " - nobody listed it: /roll if you want it")
 end
 
 -- after an award is recorded on the master looter

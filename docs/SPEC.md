@@ -199,3 +199,8 @@ thats the description of what we need to do. keep it. tell me if you have any qu
   normal); every list panel and the Options / Items frames are anchored to the bottom, so a taller window shows more
   rows. Width stays 860: rows and columns have fixed widths in UI, Officer, Phase and Loot views. Saved as db.frameH.
   372 checks.
+- 2026-12-23 v1.0.2: owner: "when an item that is not on anyone's list drops, put a button on the item ... it just does a
+  raid warning with the item asking players to roll". Master loot panel rows for items nobody here listed get "Call
+  free roll": raid warning (raid / party chat without lead or assist) "<item> - nobody listed it: /roll if you want it",
+  also with announcements off. It records nothing and tracks no rolls: the master looter reads chat and uses Give to...
+  No saved data or message format changed. 375 checks.

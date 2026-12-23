@@ -849,7 +849,16 @@ rows = [lp.rows[i] for i in range(1, 5)]
 check(rows[0].action == "award" and rows[0].target == "Dorran Emberfist" and rows[1].action == "award" and rows[1].target == "Lia Brook",
       "two daggers, two tied at the top: one each, no roll (D not in group): %s / %s" % (rows[0].target, rows[1].target))
 check(rows[2].action == "roll" and "tie" in rows[2].line.__text, "bracers: tie between Dorran and Ray -> Start roll")
-check(not rows[3].act.__shown and "nobody" in rows[3].line.__text, "cape: nobody listed it")
+check(rows[3].act.__shown and rows[3].action == "free" and rows[3].act.__text == "Call free roll" and "nobody" in rows[3].line.__text, "cape: nobody listed it -> Call free roll")
+rows[3].act.Click(rows[3].act)
+fr = lst(O.g.CHATOUT)
+check(len(fr) == 1 and fr[0].chan == "PARTY" and "Subterranean Cape" in fr[0].msg and "/roll" in fr[0].msg, "free roll called in party chat: %s" % [x.msg for x in fr])
+O.lua.execute("INRAID = true; LEADER = true")
+rows[3].act.Click(rows[3].act)
+O.lua.execute("INRAID = false; LEADER = false")
+check(lst(O.g.CHATOUT)[-1].chan == "RAID_WARNING" and len(lst(O.g.GIVES)) == 0, "raid leader: free roll in raid warning, nothing given")
+check(len(lst(A.g.CHATOUT)) == 0 and A.W.Phase() is not None and len(lst(A.W.Phase().awards)) == 0, "a free roll call records nothing")
+O.lua.execute("CHATOUT = {}")
 # the game may name candidates by first name only, or first name + realm: all map to our full names
 for mode in ("split", "first", "realm"):
     O.lua.execute(f"CANDMODE = '{mode}'")
